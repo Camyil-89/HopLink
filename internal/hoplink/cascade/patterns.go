@@ -60,6 +60,7 @@ func compilePatterns(lines []string) (Matcher, error) {
 			return Matcher{}, fmt.Errorf("line %d: %w", i+1, err)
 		}
 	}
+	m.pruneCoveredDomains()
 	m.tldDotSuffixes = packStrings(m.tldDotSuffixes)
 	m.domainSuffixes = packStrings(m.domainSuffixes)
 	m.fullHosts = packStrings(m.fullHosts)
@@ -172,24 +173,22 @@ func (m Matcher) Match(value string) bool {
 	if m.ruleCount == 0 {
 		return false
 	}
-	if addr, err := netip.ParseAddr(value); err == nil {
-		if m.matchIP(addr) {
-			return true
+	// ParseAddr allocates an error for ordinary hostnames. Only attempt it
+	// when an IP rule exists and the input could be an IPv4 or IPv6 literal.
+	if m.hasIPRules() && couldBeIP(value) {
+		if addr, err := netip.ParseAddr(value); err == nil {
+			if m.matchIP(addr) {
+				return true
+			}
 		}
 	}
 	lower := asciiAllLower(value)
-	if lower {
-		for _, h := range m.fullHosts {
-			if value == h {
-				return true
-			}
-		}
-	} else {
-		for _, h := range m.fullHosts {
-			if asciiEqualFold(value, h) {
-				return true
-			}
-		}
+	folded := value
+	if !lower {
+		folded = asciiLower(value)
+	}
+	if i := sort.SearchStrings(m.fullHosts, folded); i < len(m.fullHosts) && m.fullHosts[i] == folded {
+		return true
 	}
 	for _, tld := range m.tldDotSuffixes {
 		if hostHasTLDSuffixFold(value, tld, lower) {
@@ -197,10 +196,6 @@ func (m Matcher) Match(value string) bool {
 		}
 	}
 	// Test host suffixes with binary search instead of scanning all domains.
-	folded := value
-	if !lower {
-		folded = asciiLower(value)
-	}
 	for tail := folded; ; {
 		i := sort.SearchStrings(m.domainSuffixes, tail)
 		if i < len(m.domainSuffixes) && m.domainSuffixes[i] == tail {
@@ -239,6 +234,18 @@ func (m Matcher) Match(value string) bool {
 		}
 	}
 	return false
+}
+
+func couldBeIP(value string) bool {
+	if len(value) == 0 {
+		return false
+	}
+	// Constant-time IPv4 candidate check avoids scanning valid IPs twice.
+	// False positives are harmless: ParseAddr remains the validator.
+	if value[0] >= '0' && value[0] <= '9' && value[len(value)-1] >= '0' && value[len(value)-1] <= '9' {
+		return true
+	}
+	return strings.IndexByte(value, ':') >= 0 // IPv6, including zones.
 }
 
 func hostHasSuffixDomainFold(host, domain string, hostLower bool) bool {
