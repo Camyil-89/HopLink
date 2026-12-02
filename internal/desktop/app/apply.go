@@ -372,7 +372,7 @@ func (a *App) apply(ctx context.Context) error {
 			}
 		}
 		if cascade && i == 0 {
-			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/cascade_domains.txt"), []byte(base64.StdEncoding.EncodeToString([]byte(cfg.CascadeDomainPatterns)))); e != nil {
+			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/cascade_domains.txt"), []byte(base64.StdEncoding.EncodeToString([]byte(cfg.CascadeDomainPatterns+"\n"+cfg.CascadeRuleSources)))); e != nil {
 				return e
 			}
 			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/cascade_sni.txt"), []byte(base64.StdEncoding.EncodeToString([]byte(cfg.CascadeSNIPatterns)))); e != nil {

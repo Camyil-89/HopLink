@@ -212,6 +212,8 @@ export function useHoplinkApp() {
         chainMode: s.chainMode,
         cascadeDomainPatterns: s.cascadeDomainPatterns,
         cascadeSNIPatterns: s.cascadeSNIPatterns,
+ cascadeRuleSources: s.cascadeRuleSources,
+ cascadeRefreshHours: s.cascadeRefreshHours,
         disableServerPing: s.disableServerPing,
       },
     );
@@ -514,6 +516,8 @@ export function useHoplinkApp() {
       state.chainMode || "udp-relay",
       state.cascadeDomainPatterns || "",
       state.cascadeSNIPatterns || "",
+ state.cascadeRuleSources ?? "",
+ state.cascadeRefreshHours || 6,
       !!state.disableServerPing,
     )) as State;
     setState({ ...state, ...saved });

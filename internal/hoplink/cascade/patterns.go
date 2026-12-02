@@ -1,8 +1,9 @@
 package cascade
 
 import (
-	"bufio"
+	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"regexp"
 	"strings"
@@ -11,6 +12,8 @@ import (
 // Matcher holds routing rules compiled into fast string checks and fallback regexps.
 // Hot slices sit in the first cache lines; regexps are the cold miss path.
 type Matcher struct {
+	pendingSources bool
+	ipIndex        ipIndex
 	ruleCount      int
 	tldDotSuffixes []string
 	domainSuffixes []string
@@ -45,6 +48,28 @@ func compilePatterns(lines []string) (Matcher, error) {
 }
 
 func (m *Matcher) addRule(line string) error {
+	if strings.HasPrefix(line, "https://") || strings.HasPrefix(line, "http://") {
+		return validateSourceURL(line)
+	}
+	ipText := line
+	explicitIP := false
+	if after, ok := strings.CutPrefix(line, "ip:"); ok {
+		ipText, explicitIP = strings.TrimSpace(after), true
+	}
+	if addr, err := netip.ParseAddr(ipText); err == nil {
+		addr = addr.Unmap()
+		m.ipIndex.add(netip.PrefixFrom(addr, addr.BitLen()))
+		m.ruleCount++
+		return nil
+	}
+	if prefix, err := netip.ParsePrefix(ipText); err == nil {
+		m.ipIndex.add(prefix.Masked())
+		m.ruleCount++
+		return nil
+	}
+	if explicitIP {
+		return fmt.Errorf("invalid IP or CIDR: %s", ipText)
+	}
 	if after, ok := strings.CutPrefix(line, "domain:"); ok {
 		if err := m.addDomainRule(strings.TrimSpace(after)); err != nil {
 			return err
@@ -107,20 +132,11 @@ func LoadPatternsFile(path string) (Matcher, error) {
 	if strings.TrimSpace(path) == "" {
 		return Matcher{}, nil
 	}
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Matcher{}, err
 	}
-	defer f.Close()
-	var lines []string
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-	}
-	if err := scanner.Err(); err != nil {
-		return Matcher{}, err
-	}
-	return compilePatterns(lines)
+	return loadSourcePatterns(context.Background(), string(data), path, true)
 }
 
 // LoadPatternsFromText compiles patterns from a multi-line string (used in tests).
@@ -131,6 +147,11 @@ func LoadPatternsFromText(text string) (Matcher, error) {
 func (m Matcher) Match(value string) bool {
 	if m.ruleCount == 0 {
 		return false
+	}
+	if addr, err := netip.ParseAddr(value); err == nil {
+		if m.matchIP(addr) {
+			return true
+		}
 	}
 	lower := asciiAllLower(value)
 	if lower {

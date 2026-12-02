@@ -1,6 +1,7 @@
 package cascade
 
 import (
+	"errors"
 	"net"
 	"sync"
 	"sync/atomic"
@@ -127,31 +128,35 @@ func (c *chainUDPConn) Close() error { return c.conn.Close() }
 
 // entryRouter sniffs TLS SNI on the entry hop and picks direct vs upstream outbound per stream.
 type entryRouter struct {
+	dns        *dnsCache
 	forceLocal bool
 	direct     *directOutbound
 	chain      *chainOutbound
 
-	domainPatterns Matcher
-	sniPatterns    Matcher
-	pending        pendingRoutes
+	patterns atomic.Pointer[routePatterns]
+	pending  pendingRoutes
 }
 
+type routePatterns struct{ domainPatterns, sniPatterns Matcher }
+
 func newEntryRouter(next string, domainPatterns, sniPatterns Matcher, chain *chainOutbound) *entryRouter {
-	return &entryRouter{
-		domainPatterns: domainPatterns,
-		sniPatterns:    sniPatterns,
-		direct:         newDirectOutbound(),
-		chain:          chain,
-		pending:        newPendingRoutes(),
-		forceLocal:     next == "",
+	r := &entryRouter{
+		dns:        newDNSCache(),
+		direct:     newDirectOutbound(),
+		chain:      chain,
+		pending:    newPendingRoutes(),
+		forceLocal: next == "",
 	}
+	r.patterns.Store(&routePatterns{domainPatterns, sniPatterns})
+	return r
 }
 
 func (r *entryRouter) localForAddr(host, sni string) bool {
-	if r.domainPatterns.Match(host) {
+	p := r.patterns.Load()
+	if p.domainPatterns.Match(host) || p.sniPatterns.Match(host) {
 		return true
 	}
-	if sni != "" && r.sniPatterns.Match(sni) {
+	if sni != "" && (p.domainPatterns.Match(sni) || p.sniPatterns.Match(sni)) {
 		return true
 	}
 	return false
@@ -161,18 +166,27 @@ func (r *entryRouter) storeRoute(local bool) {
 	r.pending.store(parseCurrentGoroutineID(), local)
 }
 
-func (r *entryRouter) Check(isUDP bool, _ string) bool {
-	if isUDP {
-		return r.domainPatterns.HasRules()
-	}
-	return r.sniPatterns.HasRules()
+func (r *entryRouter) Check(_ bool, _ string) bool {
+	p := r.patterns.Load()
+	return p.domainPatterns.HasRules() || p.sniPatterns.HasRules()
 }
 
 func (r *entryRouter) TCP(stream hyserver.HyStream, reqAddr *string) ([]byte, error) {
 	host := hostFromReqAddr(*reqAddr)
+	if r.forceLocal || r.localForAddr(host, "") {
+		r.storeRoute(true)
+		return nil, nil
+	}
+	// Server-first protocols (SSH, SMTP, etc.) may send no client bytes until
+	// the upstream connection is opened. SNI inspection must never block that.
+	if err := stream.SetReadDeadline(time.Now().Add(200 * time.Millisecond)); err != nil {
+		return nil, err
+	}
 	buf := tcpSniffPool.Get().([]byte)
 	n, err := stream.Read(buf)
-	if err != nil {
+	_ = stream.SetReadDeadline(time.Time{})
+	var timeout net.Error
+	if err != nil && !(errors.As(err, &timeout) && timeout.Timeout()) && n == 0 {
 		tcpSniffPool.Put(buf)
 		return nil, err
 	}
@@ -208,7 +222,7 @@ func (r *entryRouter) UDP(_ [][]byte, reqAddr *string) (bool, error) {
 }
 
 func (r *entryRouter) pickLocal(reqAddr string) bool {
-	if !r.domainPatterns.HasRules() && !r.sniPatterns.HasRules() {
+	if !r.Check(false, "") {
 		return false
 	}
 	if local, ok := r.pending.take(parseCurrentGoroutineID()); ok {
@@ -219,34 +233,37 @@ func (r *entryRouter) pickLocal(reqAddr string) bool {
 }
 
 func (r *entryRouter) useDirect(reqAddr string) bool {
-	return r.forceLocal || r.chain == nil || r.pickLocal(reqAddr)
+	local, _ := r.outboundRoute(reqAddr)
+	return local
 }
 
 func (r *entryRouter) TCPOut(reqAddr string) (net.Conn, error) {
-	if r.useDirect(reqAddr) {
-		return r.direct.TCP(reqAddr)
+	if local, target := r.outboundRoute(reqAddr); local {
+		return r.direct.TCP(target)
 	}
 	return r.chain.TCP(reqAddr)
 }
 
 func (r *entryRouter) UDPOut(reqAddr string) (hyserver.UDPConn, error) {
-	if r.useDirect(reqAddr) {
-		return r.direct.UDP(reqAddr)
+	if local, target := r.outboundRoute(reqAddr); local {
+		conn, err := r.direct.UDP(target)
+		if err != nil {
+			return nil, err
+		}
+		return &pinnedUDPConn{UDPConn: conn, target: target, original: reqAddr}, nil
 	}
 	return r.chain.UDP(reqAddr)
 }
 
-func (r *entryRouter) CheckUDPOut(reqAddr string) error {
-	if r.useDirect(reqAddr) {
-		return r.direct.CheckUDP(reqAddr)
-	}
-	return r.chain.CheckUDP(reqAddr)
+func (r *entryRouter) CheckUDPOut(_ string) error {
+	// Both outbounds support UDP. Do not consume the pending route during probing.
+	return nil
 }
 
 // entryOutbound bridges entryRouter to hysteria Outbound.
 type entryOutbound struct{ router *entryRouter }
 
-func (o *entryOutbound) TCP(reqAddr string) (net.Conn, error)  { return o.router.TCPOut(reqAddr) }
+func (o *entryOutbound) TCP(reqAddr string) (net.Conn, error) { return o.router.TCPOut(reqAddr) }
 func (o *entryOutbound) UDP(reqAddr string) (hyserver.UDPConn, error) {
 	return o.router.UDPOut(reqAddr)
 }

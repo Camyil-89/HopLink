@@ -23,6 +23,8 @@ export namespace desktop {
 	    chainMode?: string;
 	    cascadeDomainPatterns?: string;
 	    cascadeSNIPatterns?: string;
+	    cascadeRuleSources?: string;
+	    cascadeRefreshHours: number;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -57,6 +59,8 @@ export namespace desktop {
 	        this.chainMode = source["chainMode"];
 	        this.cascadeDomainPatterns = source["cascadeDomainPatterns"];
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
+	        this.cascadeRuleSources = source["cascadeRuleSources"];
+	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];
@@ -173,6 +177,8 @@ export namespace desktop {
 	    chainMode?: string;
 	    cascadeDomainPatterns?: string;
 	    cascadeSNIPatterns?: string;
+	    cascadeRuleSources: string;
+	    cascadeRefreshHours: number;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -208,6 +214,8 @@ export namespace desktop {
 	        this.chainMode = source["chainMode"];
 	        this.cascadeDomainPatterns = source["cascadeDomainPatterns"];
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
+	        this.cascadeRuleSources = source["cascadeRuleSources"];
+	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];

@@ -63,3 +63,17 @@ func TestParseTLSSNI(t *testing.T) {
 		t.Fatalf("SNI parse got %q ok=%v", host, ok)
 	}
 }
+func TestIPRulesValidation(t *testing.T) {
+	for _, rule := range []string{"ip:bad", "ip:10.0.0.0/99"} {
+		if _, err := LoadPatternsFromText(rule); err == nil {
+			t.Fatalf("accepted %q", rule)
+		}
+	}
+	m, err := LoadPatternsFromText("192.0.2.4")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !m.Match("192.0.2.4") || m.Match("192x0x2x4") || m.Match("192.0.2.40") {
+		t.Fatal("IP must match exactly")
+	}
+}

@@ -29,6 +29,8 @@ export function routeSnapshot(
     chainMode?: string;
     cascadeDomainPatterns?: string;
     cascadeSNIPatterns?: string;
+ cascadeRuleSources?: string;
+ cascadeRefreshHours?: number;
     disableServerPing?: boolean;
   },
 ) {
@@ -59,6 +61,8 @@ export function routeSnapshot(
       chainMode: settings.chainMode || "udp-relay",
       cascadeDomainPatterns: settings.cascadeDomainPatterns || "",
       cascadeSNIPatterns: settings.cascadeSNIPatterns || "",
+ cascadeRuleSources: settings.cascadeRuleSources ?? "",
+ cascadeRefreshHours: settings.cascadeRefreshHours || 6,
       disableServerPing: !!settings.disableServerPing,
     },
   });

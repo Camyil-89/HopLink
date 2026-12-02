@@ -62,6 +62,8 @@ export type Route = {
   chainMode?: string;
   cascadeDomainPatterns?: string;
   cascadeSNIPatterns?: string;
+ cascadeRuleSources?: string;
+ cascadeRefreshHours?: number;
   disableServerPing?: boolean;
 };
 
@@ -88,6 +90,8 @@ export type AppState = {
   chainMode?: string;
   cascadeDomainPatterns?: string;
   cascadeSNIPatterns?: string;
+ cascadeRuleSources?: string;
+ cascadeRefreshHours?: number;
   disableServerPing?: boolean;
   knownHosts: Record<string, string>;
 };
@@ -119,6 +123,8 @@ export const emptyState: AppState = {
   chainMode: "udp-relay",
   cascadeDomainPatterns: "",
   cascadeSNIPatterns: "",
+ cascadeRuleSources: "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json",
+ cascadeRefreshHours: 6,
   disableServerPing: false,
   knownHosts: {},
 };
