@@ -49,9 +49,18 @@ func TestForgetRouteDeploymentRequiresOffMap(t *testing.T) {
 		vaultSalt:  []byte("0123456789abcdef"),
 		configPath: filepath.Join(t.TempDir(), "settings.json"),
 		config: AppConfig{
-		ActiveRouteID: "r1",
-		Routes: []Route{{
-			ID: "r1",
+			ActiveRouteID: "r1",
+			Routes: []Route{{
+				ID: "r1",
+				MapServers: []Server{
+					{ID: "s1", Host: "gone.example", SSHPort: 22},
+					{ID: "s2", Host: "stay.example", SSHPort: 22},
+				},
+				DeployedServers: []Server{
+					{ID: "s1", Host: "gone.example", SSHPort: 22},
+					{ID: "s2", Host: "stay.example", SSHPort: 22},
+				},
+			}},
 			MapServers: []Server{
 				{ID: "s1", Host: "gone.example", SSHPort: 22},
 				{ID: "s2", Host: "stay.example", SSHPort: 22},
@@ -60,15 +69,6 @@ func TestForgetRouteDeploymentRequiresOffMap(t *testing.T) {
 				{ID: "s1", Host: "gone.example", SSHPort: 22},
 				{ID: "s2", Host: "stay.example", SSHPort: 22},
 			},
-		}},
-		MapServers: []Server{
-			{ID: "s1", Host: "gone.example", SSHPort: 22},
-			{ID: "s2", Host: "stay.example", SSHPort: 22},
-		},
-		DeployedServers: []Server{
-			{ID: "s1", Host: "gone.example", SSHPort: 22},
-			{ID: "s2", Host: "stay.example", SSHPort: 22},
-		},
 		},
 	}
 	app.config.MapServers = []Server{{ID: "s2", Host: "stay.example", SSHPort: 22}}

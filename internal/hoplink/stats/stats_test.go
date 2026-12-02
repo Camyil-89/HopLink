@@ -67,8 +67,8 @@ func TestProcessSectionRoundtrip(t *testing.T) {
 			Current:           ProcessCurrent{RssKB: 40960, CpuPct: 1.5},
 			Days: []ProcessDay{
 				{
-					Date:  time.Now().Format("2006-01-02"),
-					RssKB: ProcessRssDay{Last: 40000, Max: 42000},
+					Date:   time.Now().Format("2006-01-02"),
+					RssKB:  ProcessRssDay{Last: 40000, Max: 42000},
 					CpuPct: ProcessCpuDay{Avg: 2.0, Max: 5.0},
 				},
 			},

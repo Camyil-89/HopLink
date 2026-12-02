@@ -19,9 +19,9 @@ type ProcessCpuDay struct {
 
 // ProcessDay is calendar-day process resource usage.
 type ProcessDay struct {
-	Date   string          `json:"date"`
-	RssKB  ProcessRssDay   `json:"rssKB"`
-	CpuPct ProcessCpuDay   `json:"cpuPct"`
+	Date   string        `json:"date"`
+	RssKB  ProcessRssDay `json:"rssKB"`
+	CpuPct ProcessCpuDay `json:"cpuPct"`
 }
 
 // ProcessCurrent is the latest sample at flush time.
