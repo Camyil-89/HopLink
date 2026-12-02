@@ -18,6 +18,8 @@ export function DeleteServer(arg1:string):Promise<desktop.AppConfig>;
 
 export function ForgetRouteDeployment(arg1:string):Promise<desktop.AppConfig>;
 
+export function GetCachedRouteTrafficStats(arg1:string):Promise<Array<desktop.RouteHopStats>>;
+
 export function GetDesktopVersion():Promise<string>;
 
 export function GetLinks():Promise<Record<string, string>>;

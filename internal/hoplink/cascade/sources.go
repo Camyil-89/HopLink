@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"hoplink/internal/hoplink/log"
+	"hoplink/internal/hoplink/stats"
 )
 
 const maxSourceBytes = 16 << 20
@@ -40,7 +41,16 @@ func validateSourceURL(raw string) error {
 // ParseSourceRules detects Amnezia JSON, JSON string arrays, and plain lists.
 // Remote plain hostnames are domain rules, never implicit regular expressions.
 func ParseSourceRules(data []byte) ([]string, error) {
+	for _, b := range data {
+		if b < 32 && b != '\n' && b != '\r' && b != '\t' {
+			return parseGeositeSource(data)
+		}
+	}
 	text := strings.TrimSpace(strings.TrimPrefix(string(data), "\ufeff"))
+	if strings.HasPrefix(text, "{") {
+		return parseSingBoxSource([]byte(text))
+	}
+
 	var values []string
 	if strings.HasPrefix(text, "[") {
 		var entries []json.RawMessage
@@ -79,7 +89,6 @@ func ParseSourceRules(data []byte) ([]string, error) {
 		values = strings.Split(text, "\n")
 	}
 	rules := make([]string, 0, len(values))
-	seen := make(map[string]bool)
 	for _, value := range values {
 		value = normalizeRuleLine(value)
 		if value == "" || strings.HasPrefix(value, "#") {
@@ -90,27 +99,22 @@ func ParseSourceRules(data []byte) ([]string, error) {
 			rule = "ip:" + value
 		} else if _, err := netip.ParsePrefix(value); err == nil {
 			rule = "ip:" + value
-		} else if !strings.HasPrefix(value, "domain:") && !strings.HasPrefix(value, "full:") && !strings.HasPrefix(value, "keyword:") && !strings.HasPrefix(value, "ip:") {
+		} else if !strings.HasPrefix(value, "domain:") && !strings.HasPrefix(value, "full:") && !strings.HasPrefix(value, "keyword:") && !strings.HasPrefix(value, "ip:") && !strings.HasPrefix(value, "regexp:") {
 			if !validSourceDomain(value) {
 				return nil, fmt.Errorf("unsupported source rule %q", value)
 			}
 			rule = "domain:" + value
 		}
-		if _, err := LoadPatternsFromText(rule); err != nil {
-			return nil, err
-		}
-		if !seen[rule] {
-			seen[rule] = true
-			rules = append(rules, rule)
-		}
+		rules = append(rules, rule)
 	}
 	if len(rules) == 0 {
 		return nil, fmt.Errorf("rules source is empty")
 	}
-	return rules, nil
+	return canonicalRules(rules)
 }
 
 func validSourceDomain(value string) bool {
+	value = strings.TrimSuffix(value, ".")
 	if len(value) > 253 {
 		return false
 	}
@@ -156,6 +160,7 @@ func fetchSource(ctx context.Context, raw string) ([]string, error) {
 func loadSourcePatterns(ctx context.Context, text, cacheBase string, allowCache bool) (Matcher, error) {
 	var rules []string
 	pending := false
+	sources := make(map[string]struct{})
 	for _, line := range strings.Split(text, "\n") {
 		line = normalizeRuleLine(line)
 		if !strings.HasPrefix(line, "https://") && !strings.HasPrefix(line, "http://") {
@@ -165,6 +170,10 @@ func loadSourcePatterns(ctx context.Context, text, cacheBase string, allowCache 
 		if err := validateSourceURL(line); err != nil {
 			return Matcher{}, err
 		}
+		if _, ok := sources[line]; ok {
+			continue
+		}
+		sources[line] = struct{}{}
 		cachePath := fmt.Sprintf("%s.source-%x.cache", cacheBase, sha256.Sum256([]byte(line)))
 		source := sourceLogName(line)
 		started := time.Now()
@@ -209,18 +218,32 @@ func loadSourcePatterns(ctx context.Context, text, cacheBase string, allowCache 
 	}
 	matcher, err := compilePatterns(rules)
 	matcher.pendingSources = pending
+	matcher.sourceCount = len(sources)
 	return matcher, err
 }
 
 func refreshPatternsFile(ctx context.Context, path string) (Matcher, error) {
-	if strings.TrimSpace(path) == "" {
-		return Matcher{}, nil
+	return loadPatternsFiles(ctx, []string{path}, false)
+}
+
+func loadPatternsFiles(ctx context.Context, paths []string, allowCache bool) (Matcher, error) {
+	var text strings.Builder
+	cacheBase := ""
+	for _, path := range paths {
+		if strings.TrimSpace(path) == "" {
+			continue
+		}
+		if cacheBase == "" {
+			cacheBase = path
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return Matcher{}, err
+		}
+		text.Write(data)
+		text.WriteByte('\n')
 	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return Matcher{}, err
-	}
-	return loadSourcePatterns(ctx, string(data), path, false)
+	return loadSourcePatterns(ctx, text.String(), cacheBase, allowCache)
 }
 
 func (r *entryRouter) refreshSources(ctx context.Context, domainFile, sniFile string, interval time.Duration) {
@@ -231,6 +254,7 @@ func (r *entryRouter) refreshSources(ctx context.Context, domainFile, sniFile st
 		delay = retry
 	}
 	log.Infof("[CASCADE_RULES_READY] rules=%d refresh_interval=%s next_check=%s", p.domainPatterns.RuleCount()+p.sniPatterns.RuleCount(), interval, time.Now().Add(delay).UTC().Format(time.RFC3339))
+	metadata := r.publishRuleStats(stats.RulesStats{}, delay, false)
 	timer := time.NewTimer(delay)
 	defer timer.Stop()
 	for {
@@ -238,19 +262,18 @@ func (r *entryRouter) refreshSources(ctx context.Context, domainFile, sniFile st
 		case <-ctx.Done():
 			return
 		case <-timer.C:
-			domain, err := refreshPatternsFile(ctx, domainFile)
+			domain, err := loadPatternsFiles(ctx, []string{domainFile, sniFile}, false)
 			var sni Matcher
-			if err == nil {
-				sni, err = refreshPatternsFile(ctx, sniFile)
-			}
 			if err != nil {
 				p := r.patterns.Load()
 				log.Warnf("[CASCADE_RULES_REFRESH_FAILED] active_rules=%d retry_in=%s keeping previous rules: %v", p.domainPatterns.RuleCount()+p.sniPatterns.RuleCount(), retry, err)
+				metadata = r.publishRuleStats(metadata, retry, true)
 				timer.Reset(retry)
 				continue
 			}
 			r.patterns.Store(&routePatterns{domain, sni})
 			log.Infof("[CASCADE_RULES_REFRESH] applied rules=%d next_check=%s", domain.RuleCount()+sni.RuleCount(), time.Now().Add(interval).UTC().Format(time.RFC3339))
+			metadata = r.publishRuleStats(metadata, interval, false)
 			timer.Reset(interval)
 		}
 	}

@@ -6,12 +6,16 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 )
 
 // Matcher holds routing rules compiled into fast string checks and fallback regexps.
 // Hot slices sit in the first cache lines; regexps are the cold miss path.
 type Matcher struct {
+	ipRules        int
+	sourceCount    int
+	inputRules     int
 	pendingSources bool
 	ipIndex        ipIndex
 	ruleCount      int
@@ -35,15 +39,33 @@ func (m Matcher) HasRules() bool {
 
 func compilePatterns(lines []string) (Matcher, error) {
 	var m Matcher
+	seen := make(map[string]struct{}, len(lines))
 	for i, line := range lines {
-		line = normalizeRuleLine(line)
+		var err error
+		line, err = canonicalRule(line)
+		if err != nil {
+			return Matcher{}, fmt.Errorf("line %d: %w", i+1, err)
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		if !strings.HasPrefix(line, "https://") && !strings.HasPrefix(line, "http://") {
+			m.inputRules++
+		}
+		if _, ok := seen[line]; ok {
+			continue
+		}
+		seen[line] = struct{}{}
 		if err := m.addRule(line); err != nil {
 			return Matcher{}, fmt.Errorf("line %d: %w", i+1, err)
 		}
 	}
+	m.tldDotSuffixes = packStrings(m.tldDotSuffixes)
+	m.domainSuffixes = packStrings(m.domainSuffixes)
+	m.fullHosts = packStrings(m.fullHosts)
+	m.labelRoots = packStrings(m.labelRoots)
+	m.keywords = packStrings(m.keywords)
+	m.ipIndex.compact()
 	return m, nil
 }
 
@@ -59,11 +81,13 @@ func (m *Matcher) addRule(line string) error {
 	if addr, err := netip.ParseAddr(ipText); err == nil {
 		addr = addr.Unmap()
 		m.ipIndex.add(netip.PrefixFrom(addr, addr.BitLen()))
+		m.ipRules++
 		m.ruleCount++
 		return nil
 	}
 	if prefix, err := netip.ParsePrefix(ipText); err == nil {
 		m.ipIndex.add(prefix.Masked())
+		m.ipRules++
 		m.ruleCount++
 		return nil
 	}
@@ -87,7 +111,7 @@ func (m *Matcher) addRule(line string) error {
 		m.ruleCount++
 		return nil
 	}
-	re, err := regexp.Compile(line)
+	re, err := regexp.Compile(strings.TrimPrefix(line, "regexp:"))
 	if err != nil {
 		return err
 	}
@@ -172,13 +196,21 @@ func (m Matcher) Match(value string) bool {
 			return true
 		}
 	}
-	for _, domain := range m.domainSuffixes {
-		if len(value) < len(domain) {
-			continue
-		}
-		if hostHasSuffixDomainFold(value, domain, lower) {
+	// Test host suffixes with binary search instead of scanning all domains.
+	folded := value
+	if !lower {
+		folded = asciiLower(value)
+	}
+	for tail := folded; ; {
+		i := sort.SearchStrings(m.domainSuffixes, tail)
+		if i < len(m.domainSuffixes) && m.domainSuffixes[i] == tail {
 			return true
 		}
+		dot := strings.IndexByte(tail, '.')
+		if dot < 0 {
+			break
+		}
+		tail = tail[dot+1:]
 	}
 	for _, label := range m.labelRoots {
 		if len(value) < len(label) {

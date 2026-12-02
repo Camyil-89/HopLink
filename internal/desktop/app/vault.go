@@ -162,7 +162,7 @@ func (a *App) prepareRoutesLocked() error {
 	}
 	for i := range a.config.Routes {
 		route := &a.config.Routes[i]
-		if route.CascadeRuleSources == nil {
+		if route.CascadeRuleSources == nil || *route.CascadeRuleSources == originalRuleSource {
 			v := defaultRuleSource
 			route.CascadeRuleSources = &v
 		}

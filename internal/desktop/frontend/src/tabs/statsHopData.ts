@@ -13,7 +13,15 @@ export type ProcessStat = {
   days: ProcessDayRow[];
 };
 
+export type RuleStat = {
+ total: number; domains: number; ips: number; keywords: number; regexps: number;
+ duplicates: number; sources: number; ipIndexBytes: number; pending: boolean;
+ appliedAt: string; checkedAt: string; nextCheckAt: string; lastError: string;
+};
+
 export type HopStat = {
+ cached: boolean;
+ sampledAt: string;
   serverId: string;
   serverHost: string;
   serverName: string;
@@ -26,6 +34,7 @@ export type HopStat = {
     days: DayRow[];
     users: UserTrafficRow[];
     process?: ProcessStat;
+ rules?: RuleStat;
   };
 };
 
@@ -41,12 +50,15 @@ export function normalizeHop(row: unknown): HopStat {
   const totalSrc = (srcStats.total ?? {}) as Record<string, unknown>;
   const daysSrc = Array.isArray(srcStats.days) ? srcStats.days : [];
   const usersSrc = Array.isArray(srcStats.users) ? srcStats.users : [];
-  const procSrc = (srcStats.process ?? null) as Record<string, unknown> | null;
+  const ruleSrc = (srcStats.rules ?? null) as Record<string, unknown> | null;
+ const procSrc = (srcStats.process ?? null) as Record<string, unknown> | null;
   const procCurrent = (procSrc?.current ?? {}) as Record<string, unknown>;
   const procDaysSrc = Array.isArray(procSrc?.days) ? procSrc.days : [];
 
   return {
-    serverId: h.serverId ?? "",
+    cached: Boolean(raw.cached),
+ sampledAt: String(raw.sampledAt ?? ""),
+ serverId: h.serverId ?? "",
     serverHost: h.serverHost ?? "",
     serverName: h.serverName ?? "",
     serviceDir: h.serviceDir ?? "",
@@ -54,6 +66,9 @@ export function normalizeHop(row: unknown): HopStat {
     missing: Boolean(h.missing),
     error: typeof h.error === "string" ? h.error : "",
     stats: {
+ rules: ruleSrc ? {
+ total:num(ruleSrc.total),domains:num(ruleSrc.domains),ips:num(ruleSrc.ips),keywords:num(ruleSrc.keywords),regexps:num(ruleSrc.regexps),duplicates:num(ruleSrc.duplicates),sources:num(ruleSrc.sources),ipIndexBytes:num(ruleSrc.ipIndexBytes),pending:Boolean(ruleSrc.pending),appliedAt:String(ruleSrc.appliedAt??""),checkedAt:String(ruleSrc.checkedAt??""),nextCheckAt:String(ruleSrc.nextCheckAt??""),lastError:String(ruleSrc.lastError??"")
+ }:undefined,
       total: { in: num(totalSrc.in), out: num(totalSrc.out) },
       days: daysSrc.map((d) => {
         const day = d as Record<string, unknown>;

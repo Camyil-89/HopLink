@@ -77,10 +77,7 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	var domainPatterns, sniPatterns Matcher
 	if role == "entry" {
-		domainPatterns, err = LoadPatternsFile(domainPatternsFile)
-		if err == nil {
-			sniPatterns, err = LoadPatternsFile(sniPatternsFile)
-		}
+		domainPatterns, err = loadPatternsFiles(context.Background(), []string{domainPatternsFile, sniPatternsFile}, true)
 		if err != nil {
 			_ = pc.Close()
 			return fmt.Errorf("routing rules: %w", err)

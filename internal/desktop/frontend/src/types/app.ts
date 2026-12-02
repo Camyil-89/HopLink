@@ -123,7 +123,7 @@ export const emptyState: AppState = {
   chainMode: "udp-relay",
   cascadeDomainPatterns: "",
   cascadeSNIPatterns: "",
- cascadeRuleSources: "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json",
+ cascadeRuleSources: "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json\nhttps://raw.githubusercontent.com/daviddt369/ru-not-ru-domain/main/rule-set/ru-all.json\nhttps://raw.githubusercontent.com/yularzhi/geosite_russia/release/geosite.dat",
  cascadeRefreshHours: 6,
   disableServerPing: false,
   knownHosts: {},

@@ -1,6 +1,7 @@
 package desktop
 
-const defaultRuleSource = "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json"
+const originalRuleSource = "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json"
+const defaultRuleSource = originalRuleSource + "\nhttps://raw.githubusercontent.com/daviddt369/ru-not-ru-domain/main/rule-set/ru-all.json\nhttps://raw.githubusercontent.com/yularzhi/geosite_russia/release/geosite.dat"
 
 func ruleRefreshHours(hours int) int {
 	switch hours {

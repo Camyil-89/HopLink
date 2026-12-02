@@ -1918,6 +1918,26 @@ td b {
 .route-stats .stats-process-block .stats-summary-compact {
   padding-top: 0;
 }
+.route-stats .stats-rules-block .stats-process-head {
+  padding-left: 18px;
+  padding-right: 18px;
+}
+.route-stats .stats-rules-details {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 0 18px 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.route-stats .stats-rules-details > small {
+  display: block;
+  color: #6b7385;
+  font-size: 11px;
+}
+.route-stats .stats-rules-details .field-hint {
+  margin: 0;
+}
 .route-stats .stats-chart-wrap-process {
   border-top: 1px solid #f0f1f5;
   margin-top: 0;

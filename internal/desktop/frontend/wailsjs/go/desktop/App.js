@@ -34,6 +34,10 @@ export function ForgetRouteDeployment(arg1) {
   return window['go']['desktop']['App']['ForgetRouteDeployment'](arg1);
 }
 
+export function GetCachedRouteTrafficStats(arg1) {
+  return window['go']['desktop']['App']['GetCachedRouteTrafficStats'](arg1);
+}
+
 export function GetDesktopVersion() {
   return window['go']['desktop']['App']['GetDesktopVersion']();
 }

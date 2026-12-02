@@ -13,6 +13,7 @@ import (
 type App struct {
 	ctx                 context.Context
 	mu                  sync.Mutex
+	statsCacheMu        sync.Mutex
 	config              AppConfig
 	links               map[string]string
 	applyCancel         context.CancelFunc
