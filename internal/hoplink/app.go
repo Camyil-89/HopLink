@@ -16,8 +16,8 @@ import (
 	"hoplink/internal/hoplink/hysteria"
 	hlog "hoplink/internal/hoplink/log"
 	"hoplink/internal/hoplink/relay"
-	"hoplink/internal/hoplink/stats"
 	"hoplink/internal/hoplink/ssh"
+	"hoplink/internal/hoplink/stats"
 	"hoplink/internal/hoplink/ws"
 )
 
@@ -29,6 +29,7 @@ func Run() {
 	cascadeNext := flag.String("cascade-next", "", "адрес следующего узла HY2 host:port")
 	cascadeDomainPatterns := flag.String("cascade-domain-patterns-file", "", "файл regex для прямого выхода с входа по домену")
 	cascadeSNIPatterns := flag.String("cascade-sni-patterns-file", "", "файл regex для прямого выхода с входа по SNI TLS")
+	cascadeRefreshHours := flag.Int("cascade-rules-refresh-hours", 6, "rule source refresh interval in hours")
 	cascadeTrustCert := flag.String("cascade-trust-cert", "", "PEM сертификата для проверки следующего узла")
 	capabilities := flag.Bool("capabilities", false, "вывести возможности бинарника и выйти")
 	forward := flag.String("f", "", "адрес следующего UDP узла для udp-relay")
@@ -96,7 +97,7 @@ func Run() {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		_ = ctx
-		if err := cascade.Run(*listen, *cascadeRole, *key, *sni, *cert, *certKey, *certDir, *usersFile, *cascadeNext, *cascadeDomainPatterns, *cascadeSNIPatterns, *cascadeTrustCert, *hy2Obfs, *hy2ObfsKeyFile); err != nil {
+		if err := cascade.Run(*listen, *cascadeRole, *key, *sni, *cert, *certKey, *certDir, *usersFile, *cascadeNext, *cascadeDomainPatterns, *cascadeSNIPatterns, *cascadeTrustCert, *hy2Obfs, *hy2ObfsKeyFile, *cascadeRefreshHours); err != nil {
 			log.Fatalf("Hysteria2 cascade: %v", err)
 		}
 		return

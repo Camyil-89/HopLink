@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"hoplink/internal/desktop/app/remote"
+	"hoplink/internal/hoplink/stats"
 
 	"golang.org/x/crypto/ssh"
 )
@@ -47,9 +48,9 @@ type ProcessCpuDay struct {
 
 // ProcessDay is calendar-day process resource usage.
 type ProcessDay struct {
-	Date   string          `json:"date"`
-	RssKB  ProcessRssDay   `json:"rssKB"`
-	CpuPct ProcessCpuDay   `json:"cpuPct"`
+	Date   string        `json:"date"`
+	RssKB  ProcessRssDay `json:"rssKB"`
+	CpuPct ProcessCpuDay `json:"cpuPct"`
 }
 
 // ProcessCurrent is the latest resource sample.
@@ -68,10 +69,11 @@ type ProcessStats struct {
 
 // HopTrafficStats is the remote stats.json payload from one hop.
 type HopTrafficStats struct {
-	Total   TrafficVolume  `json:"total"`
-	Days    []TrafficDay   `json:"days"`
-	Users   []TrafficUser  `json:"users"`
-	Process *ProcessStats  `json:"process,omitempty"`
+	Total   TrafficVolume     `json:"total"`
+	Days    []TrafficDay      `json:"days"`
+	Users   []TrafficUser     `json:"users"`
+	Process *ProcessStats     `json:"process,omitempty"`
+	Rules   *stats.RulesStats `json:"rules,omitempty"`
 }
 
 // RouteHopStats is traffic stats for one deployed server in a route.
@@ -81,6 +83,8 @@ type RouteHopStats struct {
 	ServerName   string          `json:"serverName"`
 	ServiceDir   string          `json:"serviceDir"`
 	StatsPath    string          `json:"statsPath"`
+	Cached       bool            `json:"cached,omitempty"`
+	SampledAt    string          `json:"sampledAt,omitempty"`
 	StatsEnabled bool            `json:"statsEnabled"`
 	Stats        HopTrafficStats `json:"stats"`
 	Missing      bool            `json:"missing"`
@@ -147,7 +151,7 @@ func (a *App) GetRouteTrafficStats(routeID string) ([]RouteHopStats, error) {
 		}
 		results = append(results, item)
 	}
-	return results, nil
+	return a.cacheHopStats(routeID, results), nil
 }
 
 type hopStatsDiag struct {

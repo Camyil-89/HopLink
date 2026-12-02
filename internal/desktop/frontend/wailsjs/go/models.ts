@@ -23,6 +23,8 @@ export namespace desktop {
 	    chainMode?: string;
 	    cascadeDomainPatterns?: string;
 	    cascadeSNIPatterns?: string;
+	    cascadeRuleSources?: string;
+	    cascadeRefreshHours: number;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -57,6 +59,8 @@ export namespace desktop {
 	        this.chainMode = source["chainMode"];
 	        this.cascadeDomainPatterns = source["cascadeDomainPatterns"];
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
+	        this.cascadeRuleSources = source["cascadeRuleSources"];
+	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];
@@ -173,6 +177,8 @@ export namespace desktop {
 	    chainMode?: string;
 	    cascadeDomainPatterns?: string;
 	    cascadeSNIPatterns?: string;
+	    cascadeRuleSources: string;
+	    cascadeRefreshHours: number;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -208,6 +214,8 @@ export namespace desktop {
 	        this.chainMode = source["chainMode"];
 	        this.cascadeDomainPatterns = source["cascadeDomainPatterns"];
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
+	        this.cascadeRuleSources = source["cascadeRuleSources"];
+	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];
@@ -438,6 +446,7 @@ export namespace desktop {
 	    days: TrafficDay[];
 	    users: TrafficUser[];
 	    process?: ProcessStats;
+	    rules?: stats.RulesStats;
 	
 	    static createFrom(source: any = {}) {
 	        return new HopTrafficStats(source);
@@ -449,6 +458,7 @@ export namespace desktop {
 	        this.days = this.convertValues(source["days"], TrafficDay);
 	        this.users = this.convertValues(source["users"], TrafficUser);
 	        this.process = this.convertValues(source["process"], ProcessStats);
+	        this.rules = this.convertValues(source["rules"], stats.RulesStats);
 	    }
 	
 		convertValues(a: any, classs: any, asMap: boolean = false): any {
@@ -481,6 +491,8 @@ export namespace desktop {
 	    serverName: string;
 	    serviceDir: string;
 	    statsPath: string;
+	    cached?: boolean;
+	    sampledAt?: string;
 	    statsEnabled: boolean;
 	    stats: HopTrafficStats;
 	    missing: boolean;
@@ -497,6 +509,8 @@ export namespace desktop {
 	        this.serverName = source["serverName"];
 	        this.serviceDir = source["serviceDir"];
 	        this.statsPath = source["statsPath"];
+	        this.cached = source["cached"];
+	        this.sampledAt = source["sampledAt"];
 	        this.statsEnabled = source["statsEnabled"];
 	        this.stats = this.convertValues(source["stats"], HopTrafficStats);
 	        this.missing = source["missing"];
@@ -611,6 +625,47 @@ export namespace desktop {
 	        this.needsSetup = source["needsSetup"];
 	        this.hasData = source["hasData"];
 	        this.error = source["error"];
+	    }
+	}
+
+}
+
+export namespace stats {
+	
+	export class RulesStats {
+	    total: number;
+	    domains: number;
+	    ips: number;
+	    keywords: number;
+	    regexps: number;
+	    duplicates: number;
+	    sources: number;
+	    ipIndexBytes: number;
+	    pending: boolean;
+	    appliedAt?: string;
+	    checkedAt?: string;
+	    nextCheckAt?: string;
+	    lastError?: string;
+	
+	    static createFrom(source: any = {}) {
+	        return new RulesStats(source);
+	    }
+	
+	    constructor(source: any = {}) {
+	        if ('string' === typeof source) source = JSON.parse(source);
+	        this.total = source["total"];
+	        this.domains = source["domains"];
+	        this.ips = source["ips"];
+	        this.keywords = source["keywords"];
+	        this.regexps = source["regexps"];
+	        this.duplicates = source["duplicates"];
+	        this.sources = source["sources"];
+	        this.ipIndexBytes = source["ipIndexBytes"];
+	        this.pending = source["pending"];
+	        this.appliedAt = source["appliedAt"];
+	        this.checkedAt = source["checkedAt"];
+	        this.nextCheckAt = source["nextCheckAt"];
+	        this.lastError = source["lastError"];
 	    }
 	}
 

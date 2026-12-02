@@ -9,6 +9,7 @@ import (
 	"os/signal"
 	"strings"
 	"syscall"
+	"time"
 
 	"hoplink/internal/hoplink/hysteria"
 	"hoplink/internal/hoplink/log"
@@ -18,7 +19,12 @@ import (
 )
 
 // Run starts a cascade Hysteria2 hop (entry, middle, or exit).
-func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nextAddr, domainPatternsFile, sniPatternsFile, trustCert, obfsMode, obfsKeyFile string) error {
+func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nextAddr, domainPatternsFile, sniPatternsFile, trustCert, obfsMode, obfsKeyFile string, refreshHours int) error {
+	switch refreshHours {
+	case 1, 2, 4, 6, 8, 12, 16, 24:
+	default:
+		return fmt.Errorf("unsupported rules refresh interval")
+	}
 	role = strings.ToLower(strings.TrimSpace(role))
 	switch role {
 	case "entry", "hop", "exit":
@@ -69,15 +75,13 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 			return fmt.Errorf("Hysteria2 UDP obfuscation: %w", err)
 		}
 	}
-	domainPatterns, err := LoadPatternsFile(domainPatternsFile)
-	if err != nil {
-		_ = pc.Close()
-		return fmt.Errorf("domain patterns: %w", err)
-	}
-	sniPatterns, err := LoadPatternsFile(sniPatternsFile)
-	if err != nil {
-		_ = pc.Close()
-		return fmt.Errorf("SNI patterns: %w", err)
+	var domainPatterns, sniPatterns Matcher
+	if role == "entry" {
+		domainPatterns, err = loadPatternsFiles(context.Background(), []string{domainPatternsFile, sniPatternsFile}, true)
+		if err != nil {
+			_ = pc.Close()
+			return fmt.Errorf("routing rules: %w", err)
+		}
 	}
 	trust := trustCert
 	if trust == "" {
@@ -90,10 +94,11 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	config := hysteria.ExitServerConfig(pc, certs, password, users)
 	var requestHook hyserver.RequestHook
+	var router *entryRouter
 	switch role {
 	case "entry":
 		chain := newChainOutbound(upstream)
-		router := newEntryRouter(nextAddr, domainPatterns, sniPatterns, chain)
+		router = newEntryRouter(nextAddr, domainPatterns, sniPatterns, chain)
 		requestHook = router
 		config.Outbound = &entryOutbound{router: router}
 	case "hop":
@@ -116,6 +121,9 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if router != nil {
+		go router.refreshSources(ctx, domainPatternsFile, sniPatternsFile, time.Duration(refreshHours)*time.Hour)
+	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()
 	log.Infof("[HY2_CASCADE_START] role=%s listen=%s next=%s domain_rules=%d sni_rules=%d obfs=%s", role, listen, nextAddr, domainPatterns.RuleCount(), sniPatterns.RuleCount(), obfsMode)

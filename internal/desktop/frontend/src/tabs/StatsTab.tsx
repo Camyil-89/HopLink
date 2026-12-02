@@ -1,5 +1,5 @@
 import { RefreshCw, BarChart3 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useState, useRef } from "react";
 import { api } from "../app/api";
 import { StatTile } from "../components/StatTile";
 import { StatsMetricDayChart } from "../components/StatsMetricDayChart";
@@ -26,7 +26,9 @@ type Props = {
 };
 
 export function StatsTab({ state, busy }: Props) {
-  const [hops, setHops] = useState<HopStat[]>([]);
+  const latestRoute=useRef(state.activeRouteId);
+ latestRoute.current=state.activeRouteId;
+ const [hops, setHops] = useState<HopStat[]>([]);
   const [message, setMessage] = useState("");
   const [loading, setLoading] = useState(false);
   const [period, setPeriod] = useState<PeriodOption>(14);
@@ -39,25 +41,33 @@ export function StatsTab({ state, busy }: Props) {
     setMessage("");
     try {
       const raw = await api().GetRouteTrafficStats(state.activeRouteId);
-      setHops((raw ?? []).map((row) => normalizeHop(row)));
+      if(latestRoute.current===state.activeRouteId)setHops((raw ?? []).map((row) => normalizeHop(row)));
     } catch (err) {
       setMessage(err instanceof Error ? err.message : String(err));
-      setHops([]);
+
     } finally {
       setLoading(false);
     }
   }, [state.activeRouteId]);
 
   useEffect(() => {
-    void load();
+    setHops([]);
+    let cancelled=false;
+    void (async()=>{
+      try {
+       const cached=await api().GetCachedRouteTrafficStats(state.activeRouteId);
+       if(!cancelled)setHops((cached??[]).map(normalizeHop));
+      } catch { /* No local snapshot yet. */ }
+      if(!cancelled)void load();
+    })();
     const timer = window.setInterval(() => void load(), 30_000);
-    return () => window.clearInterval(timer);
+    return () => {cancelled=true;window.clearInterval(timer)};
   }, [load]);
 
   const periodLabel =
     PERIOD_OPTIONS.find((o) => o.value === period)?.label ?? "14 дней";
 
-  const hopOk = (h: HopStat) => !h.missing && !h.error;
+  const hopOk = (h: HopStat) => h.cached || (!h.missing && !h.error);
   const routeDayRows = mergeDaysByDate(
     hops.filter(hopOk).flatMap((h) => h.stats.days),
   );
@@ -162,7 +172,7 @@ function HopStatsCard({
   period: PeriodOption;
   periodLabel: string;
 }) {
-  const showStats = !hop.missing && !hop.error;
+  const showStats = hop.cached || (!hop.missing && !hop.error);
   const chartDays = daySeriesForPeriod(hop.stats.days, period);
   const periodTotals = sumDays(chartDays);
 
@@ -183,6 +193,7 @@ function HopStatsCard({
             {hop.serverName || hop.serverHost}{" "}
             <small>({hop.serverHost})</small>
           </b>
+          {hop.cached ? <small>Локальная копия · {hop.sampledAt ? new Date(hop.sampledAt).toLocaleString() : "последние данные"}</small> : null}
           {hop.error || hop.missing ? (
             <small>
               {hop.error ||
@@ -208,6 +219,25 @@ function HopStatsCard({
           {chartDays.length > 0 ? (
             <div className="stats-chart-wrap stats-chart-wrap-compact">
               <StatsTrafficChart days={chartDays} compact />
+            </div>
+          ) : null}
+          {hop.stats.rules ? (
+            <div className="stats-process-block stats-rules-block">
+              <div className="stats-process-head">Правила прямого выхода · текущий набор</div>
+              <div className="stats-summary stats-summary-compact">
+                <StatTile label="Уникальных правил" value={hop.stats.rules.total.toLocaleString()} />
+                <StatTile label="Доменных правил" value={hop.stats.rules.domains.toLocaleString()} />
+                <StatTile label="IP и подсетей" value={hop.stats.rules.ips.toLocaleString()} />
+                <StatTile label="Источников" value={String(hop.stats.rules.sources)} />
+              </div>
+              <div className="stats-rules-details">
+              <small>Повторов удалено при объединении: {hop.stats.rules.duplicates.toLocaleString()}. Индекс IP: {fmtKB(Math.ceil(hop.stats.rules.ipIndexBytes / 1024))}.</small>
+              {hop.stats.rules.regexps || hop.stats.rules.keywords ? <small>Regex: {hop.stats.rules.regexps}; ключевых слов: {hop.stats.rules.keywords}.</small> : null}
+              {hop.stats.rules.appliedAt ? <p className="field-hint">Применены: {new Date(hop.stats.rules.appliedAt).toLocaleString()}</p> : null}
+              {hop.stats.rules.nextCheckAt ? <p className="field-hint">Следующая проверка: {new Date(hop.stats.rules.nextCheckAt).toLocaleString()}</p> : null}
+              {hop.stats.rules.pending ? <p className="field-hint">Есть недоступные источники, ожидается повторная загрузка.</p> : null}
+              {hop.stats.rules.lastError ? <p className="field-hint">{hop.stats.rules.lastError}</p> : null}
+              </div>
             </div>
           ) : null}
           {showProcess ? (

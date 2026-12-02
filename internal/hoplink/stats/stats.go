@@ -49,11 +49,13 @@ type File struct {
 	Days    []DayStat     `json:"days"`
 	Users   []UserStat    `json:"users"`
 	Process *ProcessStats `json:"process,omitempty"`
+	Rules   *RulesStats   `json:"rules,omitempty"`
 }
 
 // Collector counts traffic with atomics and periodically flushes to disk.
 type Collector struct {
-	path string
+	path  string
+	rules *RulesStats
 
 	totalIn  atomic.Uint64
 	totalOut atomic.Uint64
@@ -141,6 +143,7 @@ func (c *Collector) load() error {
 	if err := json.Unmarshal(data, &snap); err != nil {
 		return fmt.Errorf("parse stats: %w", err)
 	}
+	c.rules = snap.Rules
 	c.totalIn.Store(kbToBytes(snap.Total.In))
 	c.totalOut.Store(kbToBytes(snap.Total.Out))
 	today := time.Now().Format("2006-01-02")
@@ -314,6 +317,7 @@ func (c *Collector) snapshotLocked(today string) File {
 		Days:    days,
 		Users:   users,
 		Process: c.processSnapshotLocked(today),
+		Rules:   c.rules,
 	}
 }
 

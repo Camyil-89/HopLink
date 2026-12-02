@@ -34,7 +34,7 @@ func (a *App) SaveMap(servers []Server, edges []Edge) (AppConfig, error) {
 	}
 	return a.config, nil
 }
-func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port int, entryDomain, chainKey, cert, certKey, logLevel, obfsType, obfsPassword, relayTransport, chainMode, cascadeDomainPatterns, cascadeSNIPatterns string, disableServerPing bool) (AppConfig, error) {
+func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port int, entryDomain, chainKey, cert, certKey, logLevel, obfsType, obfsPassword, relayTransport, chainMode, cascadeDomainPatterns, cascadeSNIPatterns, cascadeRuleSources string, cascadeRefreshHours int, disableServerPing bool) (AppConfig, error) {
 	if err := validateMap(servers, edges); err != nil {
 		return a.GetState(), err
 	}
@@ -78,6 +78,12 @@ func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port in
 	if _, err := cascade.LoadPatternsFromText(cascadeSNIPatterns); err != nil {
 		return a.GetState(), fmt.Errorf("неверный regex SNI: %w", err)
 	}
+	if err := cascade.ValidateRuleSources(cascadeRuleSources); err != nil {
+		return a.GetState(), err
+	}
+	if ruleRefreshHours(cascadeRefreshHours) != cascadeRefreshHours {
+		return a.GetState(), fmt.Errorf("invalid rules refresh interval")
+	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	a.config.MapServers = append([]Server{}, servers...)
@@ -101,6 +107,8 @@ func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port in
 	a.config.ChainMode = chainMode
 	a.config.CascadeDomainPatterns = cascadeDomainPatterns
 	a.config.CascadeSNIPatterns = cascadeSNIPatterns
+	a.config.CascadeRuleSources = cascadeRuleSources
+	a.config.CascadeRefreshHours = cascadeRefreshHours
 	a.config.DisableServerPing = disableServerPing
 	return a.config, a.saveLocked()
 }

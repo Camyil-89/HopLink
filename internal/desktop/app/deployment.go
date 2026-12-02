@@ -123,6 +123,7 @@ func cascadeNodeArgs(cfg AppConfig, order []Server, index int, installDir string
 		args = append(args,
 			"-hy2-users-file", installDir+"/users.txt",
 			"-cascade-domain-patterns-file", installDir+"/cascade_domains.txt",
+			"-cascade-rules-refresh-hours", strconv.Itoa(ruleRefreshHours(cfg.CascadeRefreshHours)),
 			"-cascade-sni-patterns-file", installDir+"/cascade_sni.txt",
 		)
 	}

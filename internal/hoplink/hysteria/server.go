@@ -310,7 +310,7 @@ func ExitServerConfig(pc net.PacketConn, certs []tls.Certificate, password strin
 		EventLogger:           events{},
 		TrafficLogger:         traffic,
 		IgnoreClientBandwidth: true,
-		CongestionConfig: hyserver.CongestionConfig{Type: "bbr", BBRProfile: "standard"},
+		CongestionConfig:      hyserver.CongestionConfig{Type: "bbr", BBRProfile: "standard"},
 		QUICConfig: hyserver.QUICConfig{
 			InitialStreamReceiveWindow:     16 << 20,
 			MaxStreamReceiveWindow:         16 << 20,

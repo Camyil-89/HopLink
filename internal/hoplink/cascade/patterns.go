@@ -1,16 +1,23 @@
 package cascade
 
 import (
-	"bufio"
+	"context"
 	"fmt"
+	"net/netip"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 )
 
 // Matcher holds routing rules compiled into fast string checks and fallback regexps.
 // Hot slices sit in the first cache lines; regexps are the cold miss path.
 type Matcher struct {
+	ipRules        int
+	sourceCount    int
+	inputRules     int
+	pendingSources bool
+	ipIndex        ipIndex
 	ruleCount      int
 	tldDotSuffixes []string
 	domainSuffixes []string
@@ -32,19 +39,62 @@ func (m Matcher) HasRules() bool {
 
 func compilePatterns(lines []string) (Matcher, error) {
 	var m Matcher
+	seen := make(map[string]struct{}, len(lines))
 	for i, line := range lines {
-		line = normalizeRuleLine(line)
+		var err error
+		line, err = canonicalRule(line)
+		if err != nil {
+			return Matcher{}, fmt.Errorf("line %d: %w", i+1, err)
+		}
 		if line == "" || strings.HasPrefix(line, "#") {
 			continue
 		}
+		if !strings.HasPrefix(line, "https://") && !strings.HasPrefix(line, "http://") {
+			m.inputRules++
+		}
+		if _, ok := seen[line]; ok {
+			continue
+		}
+		seen[line] = struct{}{}
 		if err := m.addRule(line); err != nil {
 			return Matcher{}, fmt.Errorf("line %d: %w", i+1, err)
 		}
 	}
+	m.pruneCoveredDomains()
+	m.tldDotSuffixes = packStrings(m.tldDotSuffixes)
+	m.domainSuffixes = packStrings(m.domainSuffixes)
+	m.fullHosts = packStrings(m.fullHosts)
+	m.labelRoots = packStrings(m.labelRoots)
+	m.keywords = packStrings(m.keywords)
+	m.ipIndex.compact()
 	return m, nil
 }
 
 func (m *Matcher) addRule(line string) error {
+	if strings.HasPrefix(line, "https://") || strings.HasPrefix(line, "http://") {
+		return validateSourceURL(line)
+	}
+	ipText := line
+	explicitIP := false
+	if after, ok := strings.CutPrefix(line, "ip:"); ok {
+		ipText, explicitIP = strings.TrimSpace(after), true
+	}
+	if addr, err := netip.ParseAddr(ipText); err == nil {
+		addr = addr.Unmap()
+		m.ipIndex.add(netip.PrefixFrom(addr, addr.BitLen()))
+		m.ipRules++
+		m.ruleCount++
+		return nil
+	}
+	if prefix, err := netip.ParsePrefix(ipText); err == nil {
+		m.ipIndex.add(prefix.Masked())
+		m.ipRules++
+		m.ruleCount++
+		return nil
+	}
+	if explicitIP {
+		return fmt.Errorf("invalid IP or CIDR: %s", ipText)
+	}
 	if after, ok := strings.CutPrefix(line, "domain:"); ok {
 		if err := m.addDomainRule(strings.TrimSpace(after)); err != nil {
 			return err
@@ -62,7 +112,7 @@ func (m *Matcher) addRule(line string) error {
 		m.ruleCount++
 		return nil
 	}
-	re, err := regexp.Compile(line)
+	re, err := regexp.Compile(strings.TrimPrefix(line, "regexp:"))
 	if err != nil {
 		return err
 	}
@@ -107,20 +157,11 @@ func LoadPatternsFile(path string) (Matcher, error) {
 	if strings.TrimSpace(path) == "" {
 		return Matcher{}, nil
 	}
-	f, err := os.Open(path)
+	data, err := os.ReadFile(path)
 	if err != nil {
 		return Matcher{}, err
 	}
-	defer f.Close()
-	var lines []string
-	scanner := bufio.NewScanner(f)
-	for scanner.Scan() {
-		lines = append(lines, scanner.Text())
-	}
-	if err := scanner.Err(); err != nil {
-		return Matcher{}, err
-	}
-	return compilePatterns(lines)
+	return loadSourcePatterns(context.Background(), string(data), path, true)
 }
 
 // LoadPatternsFromText compiles patterns from a multi-line string (used in tests).
@@ -132,32 +173,39 @@ func (m Matcher) Match(value string) bool {
 	if m.ruleCount == 0 {
 		return false
 	}
+	// ParseAddr allocates an error for ordinary hostnames. Only attempt it
+	// when an IP rule exists and the input could be an IPv4 or IPv6 literal.
+	if m.hasIPRules() && couldBeIP(value) {
+		if addr, err := netip.ParseAddr(value); err == nil {
+			if m.matchIP(addr) {
+				return true
+			}
+		}
+	}
 	lower := asciiAllLower(value)
-	if lower {
-		for _, h := range m.fullHosts {
-			if value == h {
-				return true
-			}
-		}
-	} else {
-		for _, h := range m.fullHosts {
-			if asciiEqualFold(value, h) {
-				return true
-			}
-		}
+	folded := value
+	if !lower {
+		folded = asciiLower(value)
+	}
+	if i := sort.SearchStrings(m.fullHosts, folded); i < len(m.fullHosts) && m.fullHosts[i] == folded {
+		return true
 	}
 	for _, tld := range m.tldDotSuffixes {
 		if hostHasTLDSuffixFold(value, tld, lower) {
 			return true
 		}
 	}
-	for _, domain := range m.domainSuffixes {
-		if len(value) < len(domain) {
-			continue
-		}
-		if hostHasSuffixDomainFold(value, domain, lower) {
+	// Test host suffixes with binary search instead of scanning all domains.
+	for tail := folded; ; {
+		i := sort.SearchStrings(m.domainSuffixes, tail)
+		if i < len(m.domainSuffixes) && m.domainSuffixes[i] == tail {
 			return true
 		}
+		dot := strings.IndexByte(tail, '.')
+		if dot < 0 {
+			break
+		}
+		tail = tail[dot+1:]
 	}
 	for _, label := range m.labelRoots {
 		if len(value) < len(label) {
@@ -186,6 +234,18 @@ func (m Matcher) Match(value string) bool {
 		}
 	}
 	return false
+}
+
+func couldBeIP(value string) bool {
+	if len(value) == 0 {
+		return false
+	}
+	// Constant-time IPv4 candidate check avoids scanning valid IPs twice.
+	// False positives are harmless: ParseAddr remains the validator.
+	if value[0] >= '0' && value[0] <= '9' && value[len(value)-1] >= '0' && value[len(value)-1] <= '9' {
+		return true
+	}
+	return strings.IndexByte(value, ':') >= 0 // IPv6, including zones.
 }
 
 func hostHasSuffixDomainFold(host, domain string, hostLower bool) bool {

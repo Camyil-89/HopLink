@@ -4,11 +4,8 @@ import {
   parseRoutingRulesImport,
 } from "../utils/cascadeRulesImport";
 
-type Target = "domains" | "sni" | "both";
-
 type Props = {
   domainPatterns: string;
-  sniPatterns: string;
   onChange: (patch: {
     cascadeDomainPatterns?: string;
     cascadeSNIPatterns?: string;
@@ -17,12 +14,10 @@ type Props = {
 
 export function CascadeRulesImport({
   domainPatterns,
-  sniPatterns,
   onChange,
 }: Props) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
-  const [target, setTarget] = useState<Target>("domains");
   const [replace, setReplace] = useState(false);
   const [error, setError] = useState("");
   const [lastCount, setLastCount] = useState<number | null>(null);
@@ -31,6 +26,10 @@ export function CascadeRulesImport({
     setError("");
     try {
       const rules = parseRoutingRulesImport(text);
+      if (rules.some((rule) => /^https?:\/\//i.test(rule))) {
+        setError("Ссылки добавьте в отдельное поле «Ссылки на списки».");
+        return;
+      }
       if (rules.length === 0) {
         setError("Список пуст");
         return;
@@ -38,12 +37,7 @@ export function CascadeRulesImport({
       const join = (existing: string) =>
         replace ? `${rules.join("\n")}\n` : mergeCascadePatterns(existing, rules);
 
-      if (target === "domains" || target === "both") {
-        onChange({ cascadeDomainPatterns: join(domainPatterns) });
-      }
-      if (target === "sni" || target === "both") {
-        onChange({ cascadeSNIPatterns: join(sniPatterns) });
-      }
+      onChange({ cascadeDomainPatterns: join(domainPatterns), cascadeSNIPatterns: "" });
       setLastCount(rules.length);
       setText("");
     } catch (e) {
@@ -74,17 +68,6 @@ export function CascadeRulesImport({
             />
           </label>
           <div className="cascade-rules-import-options">
-            <label className="field inline-field">
-              Куда добавить
-              <select
-                value={target}
-                onChange={(e) => setTarget(e.target.value as Target)}
-              >
-                <option value="domains">Домены</option>
-                <option value="sni">SNI TLS</option>
-                <option value="both">Домены и SNI</option>
-              </select>
-            </label>
             <label className="checkbox-field">
               <input
                 type="checkbox"

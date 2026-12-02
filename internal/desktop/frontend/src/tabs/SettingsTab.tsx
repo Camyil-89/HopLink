@@ -245,41 +245,56 @@ export function SettingsTab({
               </div>
             </div>
             <CascadeRulesImport
-              domainPatterns={state.cascadeDomainPatterns || ""}
-              sniPatterns={state.cascadeSNIPatterns || ""}
+              domainPatterns={[state.cascadeDomainPatterns, state.cascadeSNIPatterns].filter(Boolean).join("\n")}
               onChange={onChange}
             />
-            <div className="settings-rules-fields">
+            <div className="settings-rules-fields" style={{ gridTemplateColumns: "1fr" }}>
               <label className="field">
-                Домены (по строке)
+                Домены, SNI и IP (по одному правилу на строку)
                 <textarea
                   rows={5}
-                  value={state.cascadeDomainPatterns || ""}
+                  value={[state.cascadeDomainPatterns, state.cascadeSNIPatterns].filter(Boolean).join("\n")}
                   onChange={(event) =>
-                    onChange({ cascadeDomainPatterns: event.target.value })
+                    onChange({ cascadeDomainPatterns: event.target.value, cascadeSNIPatterns: "" })
                   }
-                  placeholder={"domain:ru\\ndomain:yandex.ru"}
+                  placeholder={"domain:vk.com\nip:1.2.3.4\nip:10.0.0.0/8"}
                 />
                 <small className="field-hint">
                   Regex, <code>domain:имя</code>, <code>keyword:текст</code>,{" "}
-                  <code>full:хост</code> (как в sing-box/Clash).
+                  <code>full:хост</code>, <code>ip:1.2.3.4</code> или <code>ip:10.0.0.0/8</code>.
+                  Проверяется адрес назначения и SNI TLS для TCP. Пустой список — трафик на следующий хоп.
                 </small>
               </label>
               <label className="field">
-                SNI TLS (по строке)
+                Ссылки на списки (по одной на строку)
                 <textarea
-                  rows={5}
-                  value={state.cascadeSNIPatterns || ""}
-                  onChange={(event) =>
-                    onChange({ cascadeSNIPatterns: event.target.value })
-                  }
-                  placeholder={"(?i)\\.ru$"}
+                  rows={4}
+                  value={state.cascadeRuleSources ?? ""}
+                  onChange={(event) => onChange({ cascadeRuleSources: event.target.value })}
+                  placeholder="https://example.com/rules.json"
+                  spellCheck={false}
                 />
                 <small className="field-hint">
-                  SNI из ClientHello для TCP. Пустые списки — весь трафик на
-                  следующий hop.
+                  Входной хоп скачивает списки при запуске и обновляет с выбранным интервалом.
+                  Поддерживаются Amnezia JSON, sing-box JSON, geosite.dat (категория category-ru), JSON-массив строк и текстовые списки доменов/IP/CIDR. Повторы удаляются в общем наборе правил.
+                  При ошибке используется последняя рабочая копия, повторная попытка — через минуту.
+                  Если копии ещё нет, сервис работает без этого источника до успешной загрузки.
                 </small>
               </label>
+              <label className="field">
+                Обновлять списки каждые
+                <select
+                  value={state.cascadeRefreshHours || 6}
+                  onChange={(event) => onChange({ cascadeRefreshHours: Number(event.target.value) })}
+                >
+                  {[1, 2, 4, 6, 8, 12, 16, 24].map((hours) => (
+                    <option key={hours} value={hours}>
+                      {hours} {hours === 1 ? "час" : hours < 5 ? "часа" : "часов"}
+                    </option>
+                  ))}
+                </select>
+              </label>
+
             </div>
           </div>
         )}

@@ -27,7 +27,7 @@ type remoteLayout struct {
 }
 
 func defaultConfig() AppConfig {
-	return AppConfig{InstallSource: "github", Servers: []Server{}, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, Routes: []Route{}, SNI: "", Port: defaultPort, KnownHosts: map[string]string{}}
+	return AppConfig{CascadeRuleSources: defaultRuleSource, CascadeRefreshHours: 6, InstallSource: "github", Servers: []Server{}, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, Routes: []Route{}, SNI: "", Port: defaultPort, KnownHosts: map[string]string{}}
 }
 
 func deriveVaultKey(password string, salt []byte) []byte {
@@ -162,6 +162,13 @@ func (a *App) prepareRoutesLocked() error {
 	}
 	for i := range a.config.Routes {
 		route := &a.config.Routes[i]
+		if route.CascadeRuleSources == nil || *route.CascadeRuleSources == originalRuleSource {
+			v := defaultRuleSource
+			route.CascadeRuleSources = &v
+		}
+		if route.CascadeRefreshHours == 0 {
+			route.CascadeRefreshHours = 6
+		}
 		if route.ID == "" {
 			route.ID = newID()
 		}
@@ -300,6 +307,9 @@ func (a *App) storeActiveRouteLocked() {
 		route.ChainMode = a.config.ChainMode
 		route.CascadeDomainPatterns = a.config.CascadeDomainPatterns
 		route.CascadeSNIPatterns = a.config.CascadeSNIPatterns
+		sources := a.config.CascadeRuleSources
+		route.CascadeRuleSources = &sources
+		route.CascadeRefreshHours = a.config.CascadeRefreshHours
 		route.DisableServerPing = a.config.DisableServerPing
 		route.RelayTransportClientKey = a.config.RelayTransportClientKey
 		route.RelayTransportClientPub = a.config.RelayTransportClientPub
@@ -327,6 +337,11 @@ func (a *App) loadActiveRouteLocked() {
 		a.config.ChainMode = route.ChainMode
 		a.config.CascadeDomainPatterns = route.CascadeDomainPatterns
 		a.config.CascadeSNIPatterns = route.CascadeSNIPatterns
+		a.config.CascadeRuleSources = defaultRuleSource
+		if route.CascadeRuleSources != nil {
+			a.config.CascadeRuleSources = *route.CascadeRuleSources
+		}
+		a.config.CascadeRefreshHours = ruleRefreshHours(route.CascadeRefreshHours)
 		a.config.DisableServerPing = route.DisableServerPing
 		a.config.RelayTransportClientKey = route.RelayTransportClientKey
 		a.config.RelayTransportClientPub = route.RelayTransportClientPub
@@ -446,7 +461,8 @@ func (a *App) CreateRoute(name string) (AppConfig, error) {
 			nextIndex = existing.Index + 1
 		}
 	}
-	route := Route{ID: newID(), Name: name, Index: nextIndex, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, SNI: a.config.SNI, Port: a.config.Port, LogLevel: "warn", ObfsType: a.config.ObfsType, ObfsPassword: a.config.ObfsPassword}
+	sources := defaultRuleSource
+	route := Route{CascadeRuleSources: &sources, CascadeRefreshHours: 6, ID: newID(), Name: name, Index: nextIndex, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, SNI: a.config.SNI, Port: a.config.Port, LogLevel: "warn", ObfsType: a.config.ObfsType, ObfsPassword: a.config.ObfsPassword}
 	a.config.Routes = append(a.config.Routes, route)
 	a.config.ActiveRouteID = route.ID
 	a.loadActiveRouteLocked()
