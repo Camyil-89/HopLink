@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"sync"
 	"time"
 	"unsafe"
@@ -30,12 +31,6 @@ var (
 	wirePool = sync.Pool{
 		New: func() any {
 			b := make([]byte, 0, 2048)
-			return &b
-		},
-	}
-	datagramPool = sync.Pool{
-		New: func() any {
-			b := make([]byte, maxUDPPacketSize)
 			return &b
 		},
 	}
@@ -70,12 +65,16 @@ type PacketConn struct {
 	readMu      sync.Mutex
 	mode        byte
 	readScratch []byte
+	readWire    []byte
+	readPeer    netip.AddrPort
+	readAddr    *net.UDPAddr
 	_           [64]byte
 
 	writeMu      sync.Mutex
 	saltOff      int
 	msgID        byte
 	writeScratch []byte
+	writeWire    []byte
 	pc           net.PacketConn
 	queue        []queuedPacket
 	pending      map[geckoKey]*geckoAssembly
@@ -128,6 +127,9 @@ func NewPacketConn(pc net.PacketConn, mode, password string) (net.PacketConn, er
 		modeName:     mode,
 		readScratch:  readScratch,
 		writeScratch: writeScratch,
+		readWire:     make([]byte, maxUDPPacketSize),
+		writeWire:    make([]byte, 2048),
+		saltOff:      4096, // Fill from the CSPRNG before the very first packet.
 		pending:      make(map[geckoKey]*geckoAssembly),
 	}, nil
 }
@@ -141,11 +143,9 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 			c.queue = c.queue[1:]
 			return copy(out, p.data), p.addr, nil
 		}
-		wirep := datagramPool.Get().(*[]byte)
-		wire := *wirep
-		n, addr, err := c.pc.ReadFrom(wire)
+		wire := c.readWire
+		n, addr, err := c.readPacket(wire)
 		if err != nil {
-			datagramPool.Put(wirep)
 			if !errors.Is(err, net.ErrClosed) {
 				log.Warnf("[HY2_UDP_READ_ERROR] peer=%s err=%v", addr, err)
 			}
@@ -156,7 +156,6 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 		}
 		if c.mode == modeSalamander {
 			copied, ok := c.unmaskInto(wire[:n], out)
-			datagramPool.Put(wirep)
 			if !ok {
 				if log.TraceEnabled() {
 					log.Tracef("[HY2_UDP_DROP] peer=%s wire_bytes=%d reason=invalid_obfs_packet obfs=%s", addr, n, c.modeName)
@@ -166,7 +165,6 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 			return copied, addr, nil
 		}
 		plainp, plain, ok := c.unmask(wire[:n])
-		datagramPool.Put(wirep)
 		if !ok {
 			if log.TraceEnabled() {
 				log.Tracef("[HY2_UDP_DROP] peer=%s wire_bytes=%d reason=invalid_obfs_packet obfs=%s", addr, n, c.modeName)
@@ -203,13 +201,12 @@ func (c *PacketConn) WriteTo(packet []byte, addr net.Addr) (int, error) {
 	if c.mode == modeGecko && len(packet) > 0 && packet[0]&0x80 != 0 {
 		return c.writeGecko(packet, addr)
 	}
-	wirep, wire, err := c.mask(packet)
+	wire, err := c.maskWrite(packet)
 	if err != nil {
 		return 0, err
 	}
 	wireLen := len(wire)
 	_, err = c.pc.WriteTo(wire, addr)
-	putWire(wirep)
 	if err != nil {
 		log.Warnf("[HY2_UDP_WRITE_ERROR] peer=%s packet_bytes=%d wire_bytes=%d obfs=%s err=%v", addr, len(packet), wireLen, c.modeName, err)
 		return 0, err
@@ -218,6 +215,39 @@ func (c *PacketConn) WriteTo(packet []byte, addr net.Addr) (int, error) {
 		log.Tracef("[HY2_UDP_TX] peer=%s packet_bytes=%d wire_bytes=%d obfs=%s", addr, len(packet), wireLen, c.modeName)
 	}
 	return len(packet), nil
+}
+
+// Reuse the common peer's immutable address. UDPConn.ReadFrom allocates both
+// an IP slice and UDPAddr for every datagram; AddrPort avoids that hot path.
+// A single-entry cache keeps memory bounded even on public listeners.
+func (c *PacketConn) readPacket(wire []byte) (int, net.Addr, error) {
+	if udp, ok := c.pc.(*net.UDPConn); ok {
+		n, peer, err := udp.ReadFromUDPAddrPort(wire)
+		if err != nil {
+			return n, nil, err
+		}
+		if c.readAddr == nil || peer != c.readPeer {
+			c.readPeer = peer
+			c.readAddr = net.UDPAddrFromAddrPort(peer)
+		}
+		return n, c.readAddr, nil
+	}
+	return c.pc.ReadFrom(wire)
+}
+
+// writeMu owns this scratch space until the synchronous UDP write completes.
+func (c *PacketConn) maskWrite(packet []byte) ([]byte, error) {
+	n := SalamanderSaltSize + len(packet)
+	if cap(c.writeWire) < n {
+		c.writeWire = make([]byte, n)
+	}
+	wire := c.writeWire[:n]
+	if err := c.readSalt(wire[:SalamanderSaltSize]); err != nil {
+		return nil, err
+	}
+	sum := c.sumSalt(c.writeScratch, wire[:SalamanderSaltSize])
+	xorKeystream(wire[SalamanderSaltSize:], packet, &sum)
+	return wire, nil
 }
 
 func (c *PacketConn) mask(packet []byte) (bufp *[]byte, wire []byte, err error) {

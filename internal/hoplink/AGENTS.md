@@ -19,7 +19,7 @@
 Data path:
 
 - **Exit (udp-relay)**: client → … → `relay` (optional `obfs` on legs) → `hysteria` (VPN termination).
-- **Cascade (`hy2-cascade`)**: client → entry HY2 (cert + users) → opaque UDP hops → exit HY2; matching regex on entry exits locally. One masked HY2 session spans entry to exit; middle hops never terminate TLS or reapply obfuscation. Deploy all nodes with `hy2-cascade-opaque-v2` together.
+- **Cascade (`hy2-cascade`)**: client → entry HY2 (cert + users) → opaque UDP hops → exit HY2; matching regex on entry exits locally. A pool of four lazy masked HY2 connections spans entry to exit; each stream/UDP session stays on its selected connection. Middle hops never terminate TLS or reapply obfuscation. Deploy all nodes with `hy2-cascade-opaque-v2` together.
 - **Between relays**: raw UDP (`relay`) or `relay` → `ssh` → next `relay`.
 
 After changes, run `go test -short ./internal/hoplink/...` from the repository root. Full chain tests: `go test -tags=integration ./internal/hoplink/relay/...`.

@@ -1,55 +1,108 @@
 # HopLink
 
-HopLink deploys Go UDP relays with a Hysteria2 exit across Linux servers. A single end-to-end QUIC/TLS connection runs between each client and the exit; entry and intermediate nodes forward encrypted packets without decrypting them. The Go/Wails desktop app manages servers and users, lets you build the route on an interactive map, and synchronizes it over SSH.
+HopLink helps you set up a connection through several Linux servers. Add servers, connect them on the map, and click Apply — the app will install and configure HopLink on them.
 
 ![HopLink icon](assets/hoplink-icon.png)
 
-The primary Russian guide is [README.md](README.md).
+[Русский](README.md)
 
-## Route options
+## Download
 
-HopLink supports short routes with two servers and longer routes with additional relay nodes:
+**[Download the latest version for Windows](https://github.com/Camyil-89/HopLink/releases/latest/download/desktop-hoplink-windows.zip)**
 
-![Short and multi-server route diagrams](docs/images/route-options.png)
+[All releases and downloads for other systems](https://github.com/Camyil-89/HopLink/releases/latest).
+
+Download the ZIP archive and extract all of it. On Windows, run `deploy/HopLink.exe`. Keep the folder structure: the files alongside `deploy` are needed to install HopLink on your servers.
+
+## What you need
+
+- Download the [HopLink desktop version for your system](https://github.com/Camyil-89/HopLink/releases/latest) and extract the archive.
+- Have working SSH access to Debian-based servers.
 
 ## Features
 
-In HY2 cascade mode, the entry terminates the client HY2 session and applies domain/SNI routing rules. Remote traffic uses one HY2 session from entry to exit through opaque UDP middle hops. Middle nodes never decrypt packets; Salamander/Gecko masking stays intact across every inter-server leg. Apply the entire route using a build with `hy2-cascade-opaque-v2` to migrate from the older cascade.
+- Build routes on a map.
+- Access the internet through the last server or through the first server according to your rules.
+- Keep separate settings and users for each route.
+- Get ready-to-use connection links for Hysteria2 clients.
 
-- Drag servers from the library onto the map and connect them into a linear chain.
-- Assign entry and exit nodes. Applying a changed map updates the chain and removes HopLink from nodes removed from that map.
-- CRUD for Hiddify users, Hysteria2 settings, and local storage for the chain key and TLS pair.
-- Remove every route's service from selected servers.
-- Encrypted `settings.json` is stored beside the launched application executable.
+## Route options
 
-## Development
+The first node is the server your client connects to. The last node is the server where traffic exits to the internet.
 
-Requires Go supporting the `go 1.26.0` directive, Node.js/NPM, Wails CLI v2.15, and the WebView2 Runtime on Windows.
+**Short route:**
 
-```powershell
-go install github.com/wailsapp/wails/v2/cmd/wails@v2.15.0
-Set-Location cmd/desktop
-wails dev
+```text
+Client → Server 1 → Server 2 → Internet
 ```
 
-Build the desktop app from the repository root:
+**With intermediate servers:**
 
-```powershell
-node scripts/build-desktop.mjs
+```text
+Client → Server 1 → Server 2 → … → Last server → Internet
 ```
 
-The executable is written to `deploy/HopLink.exe`.
+**HY2 cascade with an exit on the first node:**
 
-When applying a route, the app runs `go build` for the required Linux architecture from the repository root (one directory above `deploy/`). Go must be on `PATH`, and the source tree, including `cmd/hoplink/`, must accompany `deploy/`. Each Apply rebuilds `deploy/HopLink-linux-amd64` or `deploy/HopLink-linux-arm64`; Linux binaries are not embedded in the desktop EXE.
+```text
+Client → Server 1 ── matching rules ───────────────→ Internet
+             └───── everything else → … → Last server → Internet
+```
 
-Servers need Linux `x86_64` or `aarch64`, SSH access with root privileges or working `sudo`, and an open UDP port (22033 by default). The app asks you to review and trust new SSH host keys.
+For example, you can send selected websites through the first server in Russia and everything else through the last server abroad.
 
-Apply installs opaque UDP relays on every node except the exit. The exit receives the route's existing certificate and users, so existing connection URLs remain valid when the entry address, port, credentials, SNI and certificate stay the same. Apply the entire route together to migrate from the older hop-by-hop transport. The app checks binary capabilities before stopping existing services; older GitHub releases must be replaced with a compatible release or built from current sources.
+## First launch
 
-The application does not configure host networking, sysctl or firewall rules. UDP reachability must already be configured. See [UDP relay architecture and limits (Russian)](docs/udp-relay.md).
+1. Open HopLink and add servers to the library: enter their addresses and SSH credentials.
+2. Create a route. Drag servers onto the map and connect them in order from first to last. Assign the entry and exit nodes.
+3. In the route settings, choose a chain mode using one of the examples below and check the port.
+4. Add a user in the Users tab («Пользователи»).
+5. Click Apply («Применить») and wait for installation to finish. On the first connection, check and confirm the servers' SSH host keys.
+6. Click Show links («Показать ссылки») for the user. Copy the link and import it into Hiddify or another client that supports Hysteria2.
 
-Settings, users, SSH credentials, keys, and route maps are stored in encrypted `settings.json` beside `HopLink.exe`. Treat this file as a secret and keep it out of Git.
+## Setting up UDP relay
+
+Use this mode when all traffic should exit to the internet through the last server.
+
+```text
+Client → Server 1 → Server 2 → Internet
+                     exit
+```
+
+1. Connect the servers on the map: `Server 1 → Server 2`. You can add more servers between them.
+2. In Chain mode («Режим цепочки»), select UDP relay («UDP-реле»).
+3. Leave Relay transport («Транспорт между реле») set to UDP (default) («UDP (по умолчанию)»).
+4. Make sure the selected UDP port is open on every server in the route.
+5. Click Apply and connect using the user's link.
+
+This mode does not support a rule-based exit on the first node.
+
+## Setting up an HY2 cascade with an exit on the first node
+
+Use this mode when selected websites should use the first server and everything else should use the last server.
+
+1. Build a route on the map, for example `Server in Russia → Server abroad`.
+2. In Chain mode («Режим цепочки»), select HY2 cascade («Каскад HY2»).
+3. Under Direct exit rules («Правила прямого выхода»), enter the domains or IP addresses that should use the first server. Put each rule on a separate line:
+
+   ```text
+   domain:vk.com
+   domain:ya.ru
+   ip:203.0.113.10
+   ```
+
+   In this example, `vk.com`, `ya.ru`, and their subdomains will use the first node. The IP address is a placeholder — replace it with the address you need or remove the line.
+
+4. Check List URLs («Ссылки на списки»): rules from these lists also send matching traffic through the first node. Keep the suggested lists, enter your own URLs, or clear the field to use only your own rules.
+5. If you use lists, choose how often to update them.
+6. Click Apply and connect using the user's link.
+
+Traffic matching the rules exits through the first node. Everything else exits through the last node. If you clear both the rules and list URLs, all traffic will go to the last node.
+
+## Where settings are stored
+
+Settings are saved in an encrypted `settings.json` file beside the app. On Windows, this is `deploy/settings.json`. It contains routes, users, and server credentials. Keep it when updating and do not share it with others.
 
 ## License
 
-This project is licensed under the GNU Affero General Public License version 3.0. See [LICENSE](LICENSE) for the full text.
+[GNU Affero General Public License v3.0](LICENSE).

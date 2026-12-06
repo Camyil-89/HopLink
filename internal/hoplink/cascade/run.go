@@ -99,7 +99,7 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	if trust == "" {
 		trust = certPath
 	}
-	upstream, err := newUpstreamClient(nextAddr, password, sni, trust, obfsMode, obfsPassword)
+	upstream, err := newUpstreamPool(nextAddr, password, sni, trust, obfsMode, obfsPassword)
 	if err != nil {
 		_ = pc.Close()
 		return err
