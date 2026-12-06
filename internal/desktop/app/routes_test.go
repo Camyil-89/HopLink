@@ -58,3 +58,35 @@ func TestPrepareRoutesKeepsExplicitlyEmptySNI(t *testing.T) {
 		t.Fatalf("empty SNI was replaced: config=%q route=%q", app.config.SNI, app.config.Routes[0].SNI)
 	}
 }
+
+func TestNewRouteDefaultsAndIndependentSecrets(t *testing.T) {
+	a := &App{config: defaultConfig(), vaultKey: make([]byte, 32), vaultSalt: []byte("0123456789abcdef"), configPath: filepath.Join(t.TempDir(), "settings.json")}
+	first, err := a.CreateRoute("First")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if first.ChainMode != ChainModeCascade || first.SNI != "www.cloudflare.com" || first.ObfsType != "salamander" || !first.DisableServerPing {
+		t.Fatal("incorrect new route defaults")
+	}
+	if first.CascadeDomainPatterns != defaultCascadeRules || len(first.Users) != 1 || first.Users[0].Name != "main" || !first.Users[0].isActive() {
+		t.Fatal("missing rules or initial user")
+	}
+	obfs, password := first.ObfsPassword, first.Users[0].Password
+	if len(obfs) < 32 || len(password) < 32 || obfs == password {
+		t.Fatal("missing independent secrets")
+	}
+	second, err := a.CreateRoute("Second")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if second.ObfsPassword == obfs || second.Users[0].Password == password {
+		t.Fatal("secrets reused between routes")
+	}
+	restored, err := a.SelectRoute(first.ActiveRouteID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if restored.ObfsPassword != obfs || restored.Users[0].Password != password {
+		t.Fatal("first route changed")
+	}
+}

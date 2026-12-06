@@ -1,4 +1,6 @@
-import { KeyRound, ListFilter, Radio, ShieldCheck } from "lucide-react";
+import { useId, useState, type ReactNode } from "react";
+import { createPortal } from "react-dom";
+import { CircleHelp, KeyRound, ListFilter, Radio, ShieldCheck } from "lucide-react";
 import { CascadeRulesImport } from "../components/CascadeRulesImport";
 import type { AppState } from "../types/app";
 import { generatePassword } from "../utils/password";
@@ -10,6 +12,34 @@ type Props = {
   onToggleSecrets: () => void;
   onGetJournal: () => void;
 };
+
+function SettingsHelp({ label, children }: { label: string; children: ReactNode }) {
+  const id = useId();
+  const [position, setPosition] = useState<{ left: number; top: number } | null>(null);
+  function show(target: HTMLElement) {
+    const rect = target.getBoundingClientRect();
+    const width = Math.min(520, window.innerWidth - 32);
+    setPosition({ left: Math.max(16, Math.min(rect.left, window.innerWidth - width - 16)), top: Math.max(16, Math.min(rect.bottom + 8, window.innerHeight - 450)) });
+  }
+  return <span className="settings-help" tabIndex={0} role="button" aria-label={label} aria-describedby={position ? id : undefined}
+    onMouseEnter={(event) => show(event.currentTarget)} onMouseLeave={() => setPosition(null)}
+    onFocus={(event) => show(event.currentTarget)} onBlur={() => setPosition(null)}
+    onKeyDown={(event) => { if (event.key === "Escape") setPosition(null); }}>
+    <CircleHelp size={17} aria-hidden="true" />
+    {position && createPortal(<span id={id} className="settings-help-overlay" role="tooltip" style={position}>{children}</span>, document.body)}
+  </span>;
+}
+
+function ChainDiagram({ cascade = false }: { cascade?: boolean }) {
+  return <span className={`chain-diagram ${cascade ? "chain-diagram-cascade" : ""}`} aria-label={cascade ? "Выход с первой ноды по правилам, остальное с последней" : "Выход только с последней ноды"}>
+    <span className="chain-block chain-client">Клиент</span><span className="chain-arrow chain-to-first">→</span>
+    <span className="chain-block chain-first">Первая<br />нода</span>
+    {cascade && <><span className="chain-branch">по правилам ↓</span><span className="chain-block chain-direct">Интернет</span></>}
+    <span className="chain-arrow chain-to-last">{cascade && <small>остальное</small>}→</span>
+    <span className="chain-block chain-last">Последняя<br />нода</span><span className="chain-arrow chain-to-web">→</span>
+    <span className="chain-block chain-web">Интернет</span>
+  </span>;
+}
 
 export function SettingsTab({
   state,
@@ -98,6 +128,7 @@ export function SettingsTab({
               Применяется ко всем узлам маршрута при нажатии «Применить».
             </small>
           </label>
+          <div className="settings-ping-row">
           <label className="checkbox-field settings-toggle-field">
             <input
               type="checkbox"
@@ -110,6 +141,10 @@ export function SettingsTab({
               Отключить ICMP ping на серверах маршрута при применении
             </span>
           </label>
+          <SettingsHelp label="Зачем отключать ping">
+            Отключает ответы на ICMP Echo Request. Это затрудняет простые проверки доступности сервера, в том числе со стороны ТСПУ, и может снизить риск блокировки по таким проверкам. Другие способы обнаружения остаются доступны; защита от блокировки не гарантируется.
+          </SettingsHelp>
+          </div>
           <small className="field-hint">
             На каждом узле цепочки создаётся sysctl-настройка (один раз).
             Снятие сервера с карты или выключение этой опции ответ на ping не
@@ -128,7 +163,16 @@ export function SettingsTab({
             </div>
           </div>
           <label className="field">
-            Режим цепочки
+            <span className="settings-label-help">Режим цепочки
+              <SettingsHelp label="Как настроить режим цепочки">
+                <b>UDP-реле</b>
+                <ChainDiagram />
+                <span>Выход только на последней ноде. Добавьте узлы на карту и соедините их по порядку; прямой выход на первой ноде недоступен.</span>
+                <b>Каскад HY2</b>
+                <ChainDiagram cascade />
+                <span>Задайте правила прямого выхода: совпавший трафик выходит с первой ноды, остальной — с последней. На каждом участке используется Hysteria2.</span>
+              </SettingsHelp>
+            </span>
             <select
               value={chainMode}
               onChange={(event) =>
@@ -200,11 +244,10 @@ export function SettingsTab({
               </button>
             </div>
           )}
-          <label className="field">
+          {chainMode !== "hy2-cascade" && <label className="field">
             Транспорт между реле
             <select
               value={state.relayTransport || "udp"}
-              disabled={chainMode === "hy2-cascade"}
               onChange={(event) =>
                 onChange({
                   relayTransport: event.target
@@ -219,15 +262,13 @@ export function SettingsTab({
               </option>
             </select>
             <small className="field-hint">
-              {chainMode === "hy2-cascade"
-                ? "В каскаде между hop — Hysteria2 по UDP."
-                : state.relayTransport === "ws"
+              {state.relayTransport === "ws"
                   ? `WSS шифруется TLS-сертификатом маршрута; порт транспорта: ${(state.port || 22033) + 1}.`
                   : state.relayTransport === "ssh"
                     ? `QUIC через SSH; порт транспорта: ${(state.port || 22033) + 1}.`
                     : "Прямой UDP между узлами цепочки."}
             </small>
-          </label>
+          </label>}
         </div>
 
         {chainMode === "hy2-cascade" && (

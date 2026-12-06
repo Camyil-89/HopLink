@@ -2,6 +2,8 @@ package desktop
 
 import (
 	"crypto/rand"
+	_ "embed"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -9,6 +11,9 @@ import (
 
 	"hoplink/internal/desktop/app/security"
 )
+
+//go:embed default_cascade_rules.list
+var defaultCascadeRules string
 
 const vaultFormat = security.Format
 
@@ -462,7 +467,24 @@ func (a *App) CreateRoute(name string) (AppConfig, error) {
 		}
 	}
 	sources := defaultRuleSource
-	route := Route{CascadeRuleSources: &sources, CascadeRefreshHours: 6, ID: newID(), Name: name, Index: nextIndex, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, SNI: a.config.SNI, Port: a.config.Port, LogLevel: "warn", ObfsType: a.config.ObfsType, ObfsPassword: a.config.ObfsPassword}
+	// Generate independent secrets for each new route and its initial user.
+	obfsBytes, userBytes := make([]byte, 24), make([]byte, 24)
+	if _, err := rand.Read(obfsBytes); err != nil {
+		return a.config, err
+	}
+	if _, err := rand.Read(userBytes); err != nil {
+		return a.config, err
+	}
+	route := Route{
+		CascadeRuleSources: &sources, CascadeRefreshHours: 6,
+		ID: newID(), Name: name, Index: nextIndex,
+		MapServers: []Server{}, DeployedServers: []Server{}, Edges: []Edge{},
+		Users: []User{{Name: "main", Password: hex.EncodeToString(userBytes), Active: boolPointer(true)}},
+		SNI:   "www.cloudflare.com", Port: defaultPort, LogLevel: "warn",
+		ChainMode: ChainModeCascade, RelayTransport: "udp", DisableServerPing: true,
+		ObfsType: "salamander", ObfsPassword: hex.EncodeToString(obfsBytes),
+		CascadeDomainPatterns: defaultCascadeRules,
+	}
 	a.config.Routes = append(a.config.Routes, route)
 	a.config.ActiveRouteID = route.ID
 	a.loadActiveRouteLocked()
