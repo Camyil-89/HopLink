@@ -29,6 +29,19 @@ func TestCascadeNodeArgsEntryHostsCredentials(t *testing.T) {
 	}
 }
 
+func TestCascadeOpaqueMiddleKeepsNextHop(t *testing.T) {
+	cfg := AppConfig{Port: 22033, ChainMode: ChainModeCascade, ObfsType: "gecko"}
+	order := []Server{{Host: "entry.example"}, {Host: "middle.example"}, {Host: "exit.example"}}
+	entry := cascadeNodeArgs(cfg, order, 0, "/opt/route")
+	middle := cascadeNodeArgs(cfg, order, 1, "/opt/route")
+	if !containsAll(entry, "-cascade-next middle.example:22033", "-cascade-trust-cert /opt/route/hy2-server.crt") {
+		t.Fatalf("entry must reach exit through middle: %v", entry)
+	}
+	if !containsAll(middle, "-cascade-role hop", "-cascade-next exit.example:22033", "-hy2-obfs gecko") || containsAll(middle, "-cascade-trust-cert") {
+		t.Fatalf("middle must relay masked packets without TLS termination: %v", middle)
+	}
+}
+
 func TestRouteNodeArgsSSHTransport(t *testing.T) {
 	cfg := AppConfig{Port: 22033, SNI: "example.com", RelayTransport: "ssh"}
 	order := []Server{{Host: "entry.example"}, {Host: "middle.example"}, {Host: "exit.example"}}

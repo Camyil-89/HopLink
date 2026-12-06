@@ -14,6 +14,8 @@ HopLink supports short routes with two servers and longer routes with additional
 
 ## Features
 
+In HY2 cascade mode, the entry terminates the client HY2 session and applies domain/SNI routing rules. Remote traffic uses one HY2 session from entry to exit through opaque UDP middle hops. Middle nodes never decrypt packets; Salamander/Gecko masking stays intact across every inter-server leg. Apply the entire route using a build with `hy2-cascade-opaque-v2` to migrate from the older cascade.
+
 - Drag servers from the library onto the map and connect them into a linear chain.
 - Assign entry and exit nodes. Applying a changed map updates the chain and removes HopLink from nodes removed from that map.
 - CRUD for Hiddify users, Hysteria2 settings, and local storage for the chain key and TLS pair.

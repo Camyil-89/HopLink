@@ -14,11 +14,13 @@ import (
 	"hoplink/internal/hoplink/hysteria"
 	"hoplink/internal/hoplink/log"
 	"hoplink/internal/hoplink/obfs"
+	"hoplink/internal/hoplink/relay"
 
 	hyserver "github.com/apernet/hysteria/core/v2/server"
 )
 
-// Run starts a cascade Hysteria2 hop (entry, middle, or exit).
+// Run terminates HY2 only at entry and exit. Middle nodes forward opaque,
+// already obfuscated packets belonging to the entry-to-exit QUIC session.
 func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nextAddr, domainPatternsFile, sniPatternsFile, trustCert, obfsMode, obfsKeyFile string, refreshHours int) error {
 	switch refreshHours {
 	case 1, 2, 4, 6, 8, 12, 16, 24:
@@ -33,6 +35,16 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	if password == "" {
 		return fmt.Errorf("укажите общий непустой -key для Hysteria2")
+	}
+	if role == "hop" {
+		r, err := newOpaqueHop(listen, nextAddr, obfsMode)
+		if err != nil {
+			return err
+		}
+		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+		defer stop()
+		log.Infof("[HY2_CASCADE_RELAY_START] listen=%s next=%s obfs=%s terminate_tls=false", listen, nextAddr, obfsMode)
+		return r.Serve(ctx)
 	}
 	certs, _, _, err := hysteria.LoadCertificatePair(certPath, keyPath, certDir, sni)
 	if err != nil {
@@ -101,12 +113,6 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 		router = newEntryRouter(nextAddr, domainPatterns, sniPatterns, chain)
 		requestHook = router
 		config.Outbound = &entryOutbound{router: router}
-	case "hop":
-		if strings.TrimSpace(nextAddr) != "" && upstream != nil {
-			config.Outbound = newChainOutbound(upstream)
-		} else {
-			config.Outbound = newDirectOutbound()
-		}
 	case "exit":
 		config.Outbound = newDirectOutbound()
 	}
@@ -141,4 +147,11 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	log.Infof("[HY2_CASCADE_STOP] role=%s listen=%s", role, listen)
 	return nil
+}
+
+func newOpaqueHop(listen, nextAddr, obfsMode string) (*relay.Relay, error) {
+	if strings.TrimSpace(nextAddr) == "" {
+		return nil, fmt.Errorf("для промежуточного узла каскада укажите -cascade-next")
+	}
+	return relay.NewWithObfs(listen, nextAddr, relay.DefaultIdleTimeout, obfsMode)
 }

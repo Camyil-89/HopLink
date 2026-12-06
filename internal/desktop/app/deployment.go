@@ -116,8 +116,12 @@ func cascadeNodeArgs(cfg AppConfig, order []Server, index int, installDir string
 	if index < len(order)-1 {
 		args = append(args,
 			"-cascade-next", net.JoinHostPort(order[index+1].Host, strconv.Itoa(cfg.Port)),
-			"-cascade-trust-cert", installDir+"/hy2-server.crt",
 		)
+		if role == "entry" {
+			// The address is the next relay, but its packets terminate at the
+			// exit. All nodes currently share this route's pinned certificate.
+			args = append(args, "-cascade-trust-cert", installDir+"/hy2-server.crt")
+		}
 	}
 	if role == "entry" {
 		args = append(args,
