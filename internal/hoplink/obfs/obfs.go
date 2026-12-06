@@ -8,6 +8,7 @@ import (
 	"io"
 	"net"
 	"net/netip"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -15,6 +16,8 @@ import (
 	"hoplink/internal/hoplink/log"
 
 	"golang.org/x/crypto/blake2b"
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 const (
@@ -80,6 +83,16 @@ type PacketConn struct {
 	pending      map[geckoKey]*geckoAssembly
 	modeName     string
 	salt         [4096]byte
+
+	batchOnce sync.Once
+	batchOff  bool
+	batch     batchReader
+	batchMsgs []ipv4.Message
+}
+
+// batchReader is ipv4/ipv6 PacketConn.ReadBatch. On Linux that is recvmmsg.
+type batchReader interface {
+	ReadBatch(ms []ipv4.Message, flags int) (int, error)
 }
 
 type geckoKey struct {
@@ -142,6 +155,24 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 			p := c.queue[0]
 			c.queue = c.queue[1:]
 			return copy(out, p.data), p.addr, nil
+		}
+		// Salamander has no reassembly, so a recvmmsg batch can be unmasked
+		// up front. One ReadFrom then feeds QUIC from the queue. That is the
+		// upload direction: the server is receiving.
+		if c.mode == modeSalamander && !c.batchOff {
+			if udp, ok := c.pc.(*net.UDPConn); ok {
+				err := c.pullBatch(udp)
+				if errors.Is(err, errBatchUnsupported) {
+					// Single-packet path below.
+				} else if err != nil {
+					if !errors.Is(err, net.ErrClosed) {
+						log.Warnf("[HY2_UDP_READ_ERROR] peer=%s err=%v", udp.LocalAddr(), err)
+					}
+					return 0, nil, err
+				} else {
+					continue
+				}
+			}
 		}
 		wire := c.readWire
 		n, addr, err := c.readPacket(wire)
@@ -220,6 +251,63 @@ func (c *PacketConn) WriteTo(packet []byte, addr net.Addr) (int, error) {
 // Reuse the common peer's immutable address. UDPConn.ReadFrom allocates both
 // an IP slice and UDPAddr for every datagram; AddrPort avoids that hot path.
 // A single-entry cache keeps memory bounded even on public listeners.
+var errBatchUnsupported = errors.New("udp batch unsupported")
+
+func (c *PacketConn) pullBatch(udp *net.UDPConn) error {
+	c.ensureBatch(udp)
+	n, err := c.batch.ReadBatch(c.batchMsgs, 0)
+	if n == 0 {
+		if err == nil {
+			return io.ErrNoProgress
+		}
+		if strings.Contains(err.Error(), "not implemented") {
+			c.batchOff = true
+			return errBatchUnsupported
+		}
+		return err
+	}
+	for i := 0; i < n; i++ {
+		msg := &c.batchMsgs[i]
+		if msg.N <= SalamanderSaltSize || len(msg.Buffers) == 0 {
+			continue
+		}
+		wire := msg.Buffers[0][:msg.N]
+		plain := make([]byte, msg.N-SalamanderSaltSize)
+		copied, ok := c.unmaskInto(wire, plain)
+		if !ok {
+			continue
+		}
+		c.queue = append(c.queue, queuedPacket{data: plain[:copied], addr: cloneUDPAddr(msg.Addr)})
+	}
+	return nil
+}
+
+func (c *PacketConn) ensureBatch(udp *net.UDPConn) {
+	c.batchOnce.Do(func() {
+		const packets = 32
+		addr, _ := udp.LocalAddr().(*net.UDPAddr)
+		if addr != nil && addr.IP.To4() == nil && len(addr.IP) > 0 {
+			c.batch = ipv6.NewPacketConn(udp)
+		} else {
+			c.batch = ipv4.NewPacketConn(udp)
+		}
+		c.batchMsgs = make([]ipv4.Message, packets)
+		for i := range c.batchMsgs {
+			c.batchMsgs[i].Buffers = [][]byte{make([]byte, 2048)}
+		}
+	})
+}
+
+func cloneUDPAddr(addr net.Addr) net.Addr {
+	udp, ok := addr.(*net.UDPAddr)
+	if !ok || udp == nil {
+		return addr
+	}
+	ip := make(net.IP, len(udp.IP))
+	copy(ip, udp.IP)
+	return &net.UDPAddr{IP: ip, Port: udp.Port, Zone: udp.Zone}
+}
+
 func (c *PacketConn) readPacket(wire []byte) (int, net.Addr, error) {
 	if udp, ok := c.pc.(*net.UDPConn); ok {
 		n, peer, err := udp.ReadFromUDPAddrPort(wire)

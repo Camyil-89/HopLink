@@ -312,10 +312,16 @@ func ExitServerConfig(pc net.PacketConn, certs []tls.Certificate, password strin
 		IgnoreClientBandwidth: true,
 		CongestionConfig:      hyserver.CongestionConfig{Type: "bbr", BBRProfile: "standard"},
 		QUICConfig: hyserver.QUICConfig{
-			InitialStreamReceiveWindow:     16 << 20,
-			MaxStreamReceiveWindow:         16 << 20,
-			InitialConnectionReceiveWindow: 32 << 20,
-			MaxConnectionReceiveWindow:     32 << 20,
+			// Receive windows are the upload queue: the hop accepts this much
+			// from the client before the TCP egress drains it. 16/32 MiB held
+			// ~3s in front of a 40 Mbit/s uplink. 2 MiB still covers ~240 Mbit/s
+			// at a 70ms RTT, which matches the download the first hop already sustains.
+			// Start at the ceiling. A 256 KiB initial window is only ~30 Mbit/s
+			// at a 70ms RTT, and that is the upload direction.
+			InitialStreamReceiveWindow:     2 << 20,
+			MaxStreamReceiveWindow:         2 << 20,
+			InitialConnectionReceiveWindow: 2 << 20,
+			MaxConnectionReceiveWindow:     2 << 20,
 			// Default hysteria cap (1024) is tight for launchers that open many parallel TCP streams.
 			MaxIncomingStreams: 1 << 16,
 		},
