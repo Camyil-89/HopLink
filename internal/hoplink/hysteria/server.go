@@ -34,6 +34,11 @@ import (
 
 type User struct{ Name, Password string }
 
+// AdvertisedReceiveBytesPerSecond is the HY2 handshake ceiling (10 Gbit/s),
+// not a measured link rate or a target that clients must transmit at. Keep it
+// finite and representable by clients using a signed 32-bit bytes/sec field.
+const AdvertisedReceiveBytesPerSecond uint64 = 1_250_000_000
+
 type PasswordAuth struct {
 	ChainPassword string
 	Users         []User
@@ -263,7 +268,7 @@ func Run(listen, password, sni, certPath, keyPath, certDir, publicHost, usersFil
 	serveErr := make(chan error, 1)
 	sort.Slice(users, func(i, j int) bool { return users[i].Name < users[j].Name })
 	go func() { serveErr <- srv.Serve() }()
-	log.Infof("[HY2_SERVER_START] mode=hy2-forward listen=%s sni=%s end_to_end=true obfs=%s", listen, sni, obfsMode)
+	log.Infof("[HY2_SERVER_START] mode=hy2-forward listen=%s sni=%s end_to_end=true obfs=%s advertised_receive_mbps=%d", listen, sni, obfsMode, AdvertisedReceiveBytesPerSecond*8/1_000_000)
 	log.Infof("[HY2_DIAGNOSTICS] level=trace logs UDP packet metadata; authentication rejection logs peer and reason; credentials and packet contents are never logged")
 	if publicHost != "" {
 		_, port, splitErr := net.SplitHostPort(pc.LocalAddr().String())
@@ -304,18 +309,26 @@ func ExitServerConfig(pc net.PacketConn, certs []tls.Certificate, password strin
 		traffic = stats.Default
 	}
 	return &hyserver.Config{
-		TLSConfig:             hyserver.TLSConfig{Certificates: certs},
-		Conn:                  pc,
-		Authenticator:         PasswordAuth{ChainPassword: password, Users: hyUsers},
-		EventLogger:           events{},
-		TrafficLogger:         traffic,
-		IgnoreClientBandwidth: true,
+		TLSConfig:     hyserver.TLSConfig{Certificates: certs},
+		Conn:          pc,
+		Authenticator: PasswordAuth{ChainPassword: password, Users: hyUsers},
+		EventLogger:   events{},
+		TrafficLogger: traffic,
+		// A numeric RX ceiling lets existing clients negotiate their upload
+		// policy instead of receiving the special "auto" response. Clients
+		// without a bandwidth hint still select automatic congestion control.
+		IgnoreClientBandwidth: false,
+		BandwidthConfig:       hyserver.BandwidthConfig{MaxRx: AdvertisedReceiveBytesPerSecond},
 		CongestionConfig:      hyserver.CongestionConfig{Type: "bbr", BBRProfile: "standard"},
 		QUICConfig: hyserver.QUICConfig{
-			InitialStreamReceiveWindow:     16 << 20,
-			MaxStreamReceiveWindow:         16 << 20,
-			InitialConnectionReceiveWindow: 32 << 20,
-			MaxConnectionReceiveWindow:     32 << 20,
+			// Start small, but let QUIC grow windows when the receiver drains
+			// them quickly. A fixed 2 MiB ceiling starves client uploads on WAN
+			// links (and is shared by every stream on the connection). Maxima
+			// are flow-control credit, not eagerly allocated socket buffers.
+			InitialStreamReceiveWindow:     2 << 20,
+			MaxStreamReceiveWindow:         64 << 20,
+			InitialConnectionReceiveWindow: 2 << 20,
+			MaxConnectionReceiveWindow:     128 << 20,
 			// Default hysteria cap (1024) is tight for launchers that open many parallel TCP streams.
 			MaxIncomingStreams: 1 << 16,
 		},

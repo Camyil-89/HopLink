@@ -20,10 +20,12 @@ import (
 
 const (
 	DefaultIdleTimeout = 30 * time.Second
-	queueSize          = 32
-	maxUDPPacketSize   = 65535
-	maxQueuedBytes     = 16 << 20
-	maxPoolPacketCap   = 2048
+	// Absorb short QUIC bursts without allowing a peer to monopolize the
+	// reader. The shared byte budget still bounds large-packet queues.
+	queueSize        = 1024
+	maxUDPPacketSize = 65535
+	maxQueuedBytes   = 16 << 20
+	maxPoolPacketCap = 2048
 )
 
 type pooledPacket struct {
@@ -98,6 +100,7 @@ type Relay struct {
 	closed      bool
 	wg          sync.WaitGroup
 	queuedBytes atomic.Int64
+	queueDrops  atomic.Uint64
 }
 
 type session struct {
@@ -157,6 +160,9 @@ func (r *Relay) LocalAddr() net.Addr { return r.conn.LocalAddr() }
 
 func (r *Relay) QueuedBytes() int64 { return r.queuedBytes.Load() }
 
+// QueueDrops counts datagrams dropped by the packet or shared byte limit.
+func (r *Relay) QueueDrops() uint64 { return r.queueDrops.Load() }
+
 func (r *Relay) SessionCount() int {
 	r.mu.Lock()
 	defer r.mu.Unlock()
@@ -179,10 +185,23 @@ func (r *Relay) Serve(ctx context.Context) error {
 	stop := make(chan struct{})
 	defer close(stop)
 	go func() {
-		select {
-		case <-ctx.Done():
-			_ = r.conn.Close()
-		case <-stop:
+		ticker := time.NewTicker(10 * time.Second)
+		defer ticker.Stop()
+		var lastDrops uint64
+		for {
+			select {
+			case <-ctx.Done():
+				_ = r.conn.Close()
+				return
+			case <-stop:
+				return
+			case <-ticker.C:
+				drops := r.QueueDrops()
+				if drops > lastDrops {
+					log.Warnf("[UDP_RELAY_QUEUE_DROP] interval_drops=%d total_drops=%d queued_bytes=%d", drops-lastDrops, drops, r.QueuedBytes())
+					lastDrops = drops
+				}
+			}
 		}
 	}()
 	buf := make([]byte, maxUDPPacketSize)
@@ -195,7 +214,9 @@ func (r *Relay) Serve(ctx context.Context) error {
 			return err
 		}
 		stats.AddIn(n)
-		log.Tracef("[UDP_RELAY_RX] peer=%s packet_bytes=%d obfs=%s", peer, n, r.obfsMode)
+		if log.TraceEnabled() {
+			log.Tracef("[UDP_RELAY_RX] peer=%s packet_bytes=%d obfs=%s", peer, n, r.obfsMode)
+		}
 		s := r.session(peer, buf[:n])
 		if s == nil {
 			continue
@@ -206,10 +227,19 @@ func (r *Relay) Serve(ctx context.Context) error {
 }
 
 func (s *session) offer(packet *pooledPacket) {
+	// Serialize admission with close's final drain. Selecting on done alone
+	// can still choose the writable queue after the session has closed.
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.closed {
+		releasePacket(packet)
+		return
+	}
 	n := int64(len(packet.b))
 	for {
 		used := s.relay.queuedBytes.Load()
 		if used+n > maxQueuedBytes {
+			s.relay.queueDrops.Add(1)
 			releasePacket(packet)
 			return
 		}
@@ -224,6 +254,7 @@ func (s *session) offer(packet *pooledPacket) {
 		s.relay.queuedBytes.Add(-n)
 		releasePacket(packet)
 	default:
+		s.relay.queueDrops.Add(1)
 		s.relay.queuedBytes.Add(-n)
 		releasePacket(packet)
 	}
@@ -357,7 +388,9 @@ func (s *session) receive() {
 				return
 			case packet := <-s.sshDeliver:
 				stats.AddIn(len(packet))
-				log.Tracef("[UDP_RELAY_TX] peer=%s transport=tunnel packet_bytes=%d", s.peer, len(packet))
+				if log.TraceEnabled() {
+					log.Tracef("[UDP_RELAY_TX] peer=%s transport=tunnel packet_bytes=%d", s.peer, len(packet))
+				}
 				s.lastSeen.Store(time.Now().UnixNano())
 				if !idleTimer.Stop() {
 					select {
@@ -388,7 +421,7 @@ func (s *session) receive() {
 		if err != nil {
 			var timeout net.Error
 			if errors.As(err, &timeout) && timeout.Timeout() && time.Since(time.Unix(0, s.lastSeen.Load())) < s.relay.idleTimeout {
-				deadline = time.Now().Add(s.relay.idleTimeout)
+				deadline = time.Unix(0, s.lastSeen.Load()).Add(s.relay.idleTimeout)
 				_ = s.conn.SetReadDeadline(deadline)
 				continue
 			}
@@ -396,14 +429,16 @@ func (s *session) receive() {
 			return
 		}
 		stats.AddIn(n)
-		log.Tracef("[UDP_RELAY_TX] peer=%s target=%s packet_bytes=%d", s.peer, s.relay.target, n)
+		if log.TraceEnabled() {
+			log.Tracef("[UDP_RELAY_TX] peer=%s target=%s packet_bytes=%d", s.peer, s.relay.target, n)
+		}
 		s.lastSeen.Store(time.Now().UnixNano())
 		stats.AddOut(n)
 		if _, err := s.relay.conn.WriteToUDPAddrPort(buf[:n], s.peer); err != nil {
 			return
 		}
-		deadline = time.Now().Add(s.relay.idleTimeout)
-		_ = s.conn.SetReadDeadline(deadline)
+		// Refresh the deadline only when it expires. lastSeen still tracks
+		// every packet in both directions, without a timer update per packet.
 	}
 }
 

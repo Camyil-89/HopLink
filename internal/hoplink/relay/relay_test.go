@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"net"
+	"net/netip"
 	"testing"
 	"time"
 
@@ -132,5 +133,47 @@ func TestQUICAdmission(t *testing.T) {
 	copy(packet[1:5], []byte{0x6b, 0x33, 0x43, 0xcf})
 	if !IsQUICInitial(packet) {
 		t.Fatal("v2 Initial rejected")
+	}
+}
+
+func TestActiveRepliesSurviveReadDeadline(t *testing.T) {
+	r := startTestRelay(t, udpEcho(t).LocalAddr().String(), time.Second)
+	peer, err := net.DialUDP("udp", nil, r.LocalAddr().(*net.UDPAddr))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer peer.Close()
+	packet := make([]byte, 1200)
+	packet[0], packet[4] = 0xc0, 1
+	buf := make([]byte, len(packet))
+	for i := 0; i < 7; i++ {
+		_ = peer.SetDeadline(time.Now().Add(time.Second))
+		if _, err = peer.Write(packet); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = peer.Read(buf); err != nil {
+			t.Fatal(err)
+		}
+		packet[0] = 0x40 // re-admission cannot hide a prematurely expired session
+		time.Sleep(350 * time.Millisecond)
+	}
+	deadline := time.Now().Add(1500 * time.Millisecond)
+	for r.SessionCount() != 0 {
+		if time.Now().After(deadline) {
+			t.Fatal("idle session survived its last activity deadline")
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
+func TestClosedSessionRejectsPackets(t *testing.T) {
+	r := &Relay{sessions: make(map[netip.AddrPort]*session)}
+	s := &session{relay: r, queue: make(chan *pooledPacket, queueSize), done: make(chan struct{})}
+	s.close()
+	for i := 0; i < 1000; i++ {
+		s.offer(clonePacket([]byte("late packet")))
+	}
+	if got := r.QueuedBytes(); got != 0 {
+		t.Fatalf("closed session retained %d queued bytes", got)
 	}
 }

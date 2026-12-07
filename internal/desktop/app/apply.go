@@ -242,7 +242,7 @@ func (a *App) apply(ctx context.Context) error {
 			return fmt.Errorf("%s: не удалось проверить возможности бинарника: %v", s.Host, capabilityErr)
 		}
 		if isCascadeMode(cfg) {
-			if !strings.Contains(capabilities, "hy2-cascade-v1") {
+			if !strings.Contains(capabilities, "hy2-cascade-opaque-v2") {
 				return fmt.Errorf("%s: бинарник не поддерживает каскад HY2; выберите сборку из текущих исходников", s.Host)
 			}
 			a.log(fmt.Sprintf("Бинарник на %s проверен: поддержка каскадного HY2 подтверждена.", s.Host))

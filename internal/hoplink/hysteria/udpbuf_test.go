@@ -15,7 +15,7 @@ func TestRelayBufferTiers(t *testing.T) {
 	GrowUDPBuffers(pc)
 	GrowRelayListenBuffers(pc)
 	GrowRelaySessionBuffers(pc)
-	if udpBufferBytes <= udpRelayListenBytes || udpRelayListenBytes <= udpRelaySessionBytes {
-		t.Fatalf("buffer tiers: hy2=%d listen=%d session=%d", udpBufferBytes, udpRelayListenBytes, udpRelaySessionBytes)
+	if udpReadBufferBytes > udpWriteBufferBytes || udpRelayListenBytes <= udpRelaySessionBytes {
+		t.Fatalf("buffer tiers: hy2 read=%d write=%d listen=%d session=%d", udpReadBufferBytes, udpWriteBufferBytes, udpRelayListenBytes, udpRelaySessionBytes)
 	}
 }

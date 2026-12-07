@@ -30,7 +30,7 @@ func Run() {
 	cascadeDomainPatterns := flag.String("cascade-domain-patterns-file", "", "файл regex для прямого выхода с входа по домену")
 	cascadeSNIPatterns := flag.String("cascade-sni-patterns-file", "", "файл regex для прямого выхода с входа по SNI TLS")
 	cascadeRefreshHours := flag.Int("cascade-rules-refresh-hours", 6, "rule source refresh interval in hours")
-	cascadeTrustCert := flag.String("cascade-trust-cert", "", "PEM сертификата для проверки следующего узла")
+	cascadeTrustCert := flag.String("cascade-trust-cert", "", "PEM сертификата для проверки выходного узла каскада")
 	capabilities := flag.Bool("capabilities", false, "вывести возможности бинарника и выйти")
 	forward := flag.String("f", "", "адрес следующего UDP узла для udp-relay")
 	relayIdleTimeout := flag.Duration("relay-idle-timeout", relay.DefaultIdleTimeout, "время простоя UDP-сессии реле")
@@ -67,6 +67,7 @@ func Run() {
 		fmt.Println("ssh-udp-relay-v1")
 		fmt.Println("ws-udp-relay-v1")
 		fmt.Println("hy2-cascade-v1")
+		fmt.Println("hy2-cascade-opaque-v2")
 		return
 	}
 	if err := hlog.SetLevel(*logLevel); err != nil {

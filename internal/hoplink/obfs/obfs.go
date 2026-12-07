@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
+	"strings"
 	"sync"
 	"time"
 	"unsafe"
@@ -14,6 +16,8 @@ import (
 	"hoplink/internal/hoplink/log"
 
 	"golang.org/x/crypto/blake2b"
+	"golang.org/x/net/ipv4"
+	"golang.org/x/net/ipv6"
 )
 
 const (
@@ -30,12 +34,6 @@ var (
 	wirePool = sync.Pool{
 		New: func() any {
 			b := make([]byte, 0, 2048)
-			return &b
-		},
-	}
-	datagramPool = sync.Pool{
-		New: func() any {
-			b := make([]byte, maxUDPPacketSize)
 			return &b
 		},
 	}
@@ -70,27 +68,37 @@ type PacketConn struct {
 	readMu      sync.Mutex
 	mode        byte
 	readScratch []byte
+	readWire    []byte
+	readPeer    netip.AddrPort
+	readAddr    *net.UDPAddr
 	_           [64]byte
 
 	writeMu      sync.Mutex
 	saltOff      int
 	msgID        byte
 	writeScratch []byte
+	writeWire    []byte
 	pc           net.PacketConn
-	queue        []queuedPacket
 	pending      map[geckoKey]*geckoAssembly
 	modeName     string
 	salt         [4096]byte
+
+	batchOnce  sync.Once
+	batchOff   bool
+	batch      batchReader
+	batchMsgs  []ipv4.Message
+	batchNext  int
+	batchCount int
+}
+
+// batchReader is ipv4/ipv6 PacketConn.ReadBatch. On Linux that is recvmmsg.
+type batchReader interface {
+	ReadBatch(ms []ipv4.Message, flags int) (int, error)
 }
 
 type geckoKey struct {
 	addr string
 	id   byte
-}
-
-type queuedPacket struct {
-	data []byte
-	addr net.Addr
 }
 
 type geckoAssembly struct {
@@ -128,6 +136,9 @@ func NewPacketConn(pc net.PacketConn, mode, password string) (net.PacketConn, er
 		modeName:     mode,
 		readScratch:  readScratch,
 		writeScratch: writeScratch,
+		readWire:     make([]byte, maxUDPPacketSize),
+		writeWire:    make([]byte, 2048),
+		saltOff:      4096, // Fill from the CSPRNG before the very first packet.
 		pending:      make(map[geckoKey]*geckoAssembly),
 	}, nil
 }
@@ -136,16 +147,58 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	for {
-		if len(c.queue) != 0 {
-			p := c.queue[0]
-			c.queue = c.queue[1:]
-			return copy(out, p.data), p.addr, nil
+		if c.batchNext < c.batchCount {
+			msg := &c.batchMsgs[c.batchNext]
+			c.batchNext++
+			if len(msg.Buffers) == 0 || msg.N > len(msg.Buffers[0]) || msg.N <= SalamanderSaltSize {
+				continue
+			}
+			// The caller owns out. Batch wire buffers can be reused after all
+			// messages are consumed, without allocating plaintext or a queue.
+			wire := msg.Buffers[0][:msg.N]
+			plain := out
+			if len(out) < msg.N-SalamanderSaltSize {
+				// Preserve PacketConn's datagram truncation behavior for small
+				// callers. The common QUIC path decrypts directly into out.
+				plain = wire[SalamanderSaltSize:]
+			}
+			n, ok := c.unmaskInto(wire, plain)
+			if !ok {
+				continue
+			}
+			if len(out) < n {
+				n = copy(out, plain[:n])
+			}
+			addr := msg.Addr
+			if udp, ok := addr.(*net.UDPAddr); ok && udp != nil {
+				addr = c.cacheReadPeer(udp.AddrPort())
+			}
+			if log.TraceEnabled() {
+				log.Tracef("[HY2_UDP_RX] peer=%s wire_bytes=%d obfs=%s", addr, msg.N, c.modeName)
+			}
+			return n, addr, nil
 		}
-		wirep := datagramPool.Get().(*[]byte)
-		wire := *wirep
-		n, addr, err := c.pc.ReadFrom(wire)
+		// Salamander has no reassembly, so a recvmmsg batch can feed QUIC
+		// one packet at a time from reusable wire buffers. That is the
+		// upload direction: the server is receiving.
+		if c.mode == modeSalamander && !c.batchOff {
+			if udp, ok := c.pc.(*net.UDPConn); ok {
+				err := c.pullBatch(udp)
+				if errors.Is(err, errBatchUnsupported) {
+					// Single-packet path below.
+				} else if err != nil {
+					if !errors.Is(err, net.ErrClosed) {
+						log.Warnf("[HY2_UDP_READ_ERROR] peer=%s err=%v", udp.LocalAddr(), err)
+					}
+					return 0, nil, err
+				} else {
+					continue
+				}
+			}
+		}
+		wire := c.readWire
+		n, addr, err := c.readPacket(wire)
 		if err != nil {
-			datagramPool.Put(wirep)
 			if !errors.Is(err, net.ErrClosed) {
 				log.Warnf("[HY2_UDP_READ_ERROR] peer=%s err=%v", addr, err)
 			}
@@ -156,7 +209,6 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 		}
 		if c.mode == modeSalamander {
 			copied, ok := c.unmaskInto(wire[:n], out)
-			datagramPool.Put(wirep)
 			if !ok {
 				if log.TraceEnabled() {
 					log.Tracef("[HY2_UDP_DROP] peer=%s wire_bytes=%d reason=invalid_obfs_packet obfs=%s", addr, n, c.modeName)
@@ -166,7 +218,6 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 			return copied, addr, nil
 		}
 		plainp, plain, ok := c.unmask(wire[:n])
-		datagramPool.Put(wirep)
 		if !ok {
 			if log.TraceEnabled() {
 				log.Tracef("[HY2_UDP_DROP] peer=%s wire_bytes=%d reason=invalid_obfs_packet obfs=%s", addr, n, c.modeName)
@@ -203,13 +254,12 @@ func (c *PacketConn) WriteTo(packet []byte, addr net.Addr) (int, error) {
 	if c.mode == modeGecko && len(packet) > 0 && packet[0]&0x80 != 0 {
 		return c.writeGecko(packet, addr)
 	}
-	wirep, wire, err := c.mask(packet)
+	wire, err := c.maskWrite(packet)
 	if err != nil {
 		return 0, err
 	}
 	wireLen := len(wire)
 	_, err = c.pc.WriteTo(wire, addr)
-	putWire(wirep)
 	if err != nil {
 		log.Warnf("[HY2_UDP_WRITE_ERROR] peer=%s packet_bytes=%d wire_bytes=%d obfs=%s err=%v", addr, len(packet), wireLen, c.modeName, err)
 		return 0, err
@@ -218,6 +268,78 @@ func (c *PacketConn) WriteTo(packet []byte, addr net.Addr) (int, error) {
 		log.Tracef("[HY2_UDP_TX] peer=%s packet_bytes=%d wire_bytes=%d obfs=%s", addr, len(packet), wireLen, c.modeName)
 	}
 	return len(packet), nil
+}
+
+// Reuse the common peer's immutable address. UDPConn.ReadFrom allocates both
+// an IP slice and UDPAddr for every datagram; AddrPort avoids that hot path.
+// A single-entry cache keeps memory bounded even on public listeners.
+var errBatchUnsupported = errors.New("udp batch unsupported")
+
+func (c *PacketConn) pullBatch(udp *net.UDPConn) error {
+	c.ensureBatch(udp)
+	n, err := c.batch.ReadBatch(c.batchMsgs, 0)
+	if n == 0 {
+		if err == nil {
+			return io.ErrNoProgress
+		}
+		if strings.Contains(err.Error(), "not implemented") {
+			c.batchOff = true
+			return errBatchUnsupported
+		}
+		return err
+	}
+	c.batchNext, c.batchCount = 0, n
+	return nil
+}
+
+func (c *PacketConn) ensureBatch(udp *net.UDPConn) {
+	c.batchOnce.Do(func() {
+		const packets = 32
+		addr, _ := udp.LocalAddr().(*net.UDPAddr)
+		if addr != nil && addr.IP.To4() == nil && len(addr.IP) > 0 {
+			c.batch = ipv6.NewPacketConn(udp)
+		} else {
+			c.batch = ipv4.NewPacketConn(udp)
+		}
+		c.batchMsgs = make([]ipv4.Message, packets)
+		for i := range c.batchMsgs {
+			c.batchMsgs[i].Buffers = [][]byte{make([]byte, 2048)}
+		}
+	})
+}
+
+func (c *PacketConn) cacheReadPeer(peer netip.AddrPort) *net.UDPAddr {
+	if c.readAddr == nil || peer != c.readPeer {
+		c.readPeer = peer
+		c.readAddr = net.UDPAddrFromAddrPort(peer)
+	}
+	return c.readAddr
+}
+
+func (c *PacketConn) readPacket(wire []byte) (int, net.Addr, error) {
+	if udp, ok := c.pc.(*net.UDPConn); ok {
+		n, peer, err := udp.ReadFromUDPAddrPort(wire)
+		if err != nil {
+			return n, nil, err
+		}
+		return n, c.cacheReadPeer(peer), nil
+	}
+	return c.pc.ReadFrom(wire)
+}
+
+// writeMu owns this scratch space until the synchronous UDP write completes.
+func (c *PacketConn) maskWrite(packet []byte) ([]byte, error) {
+	n := SalamanderSaltSize + len(packet)
+	if cap(c.writeWire) < n {
+		c.writeWire = make([]byte, n)
+	}
+	wire := c.writeWire[:n]
+	if err := c.readSalt(wire[:SalamanderSaltSize]); err != nil {
+		return nil, err
+	}
+	sum := c.sumSalt(c.writeScratch, wire[:SalamanderSaltSize])
+	xorKeystream(wire[SalamanderSaltSize:], packet, &sum)
+	return wire, nil
 }
 
 func (c *PacketConn) mask(packet []byte) (bufp *[]byte, wire []byte, err error) {
