@@ -86,6 +86,10 @@ func (c *fixedBenchMask) WriteTo(p []byte, addr net.Addr) (int, error) {
 }
 
 func fixedTwoNodeClient(t testing.TB, entry, pinFile string) hyclient.Client {
+	return fixedTwoNodeClientWithQUIC(t, entry, pinFile, hyclient.QUICConfig{InitialStreamReceiveWindow: 16 << 20, MaxStreamReceiveWindow: 16 << 20, InitialConnectionReceiveWindow: 32 << 20, MaxConnectionReceiveWindow: 32 << 20})
+}
+
+func fixedTwoNodeClientWithQUIC(t testing.TB, entry, pinFile string, quicConfig hyclient.QUICConfig) hyclient.Client {
 	t.Helper()
 	addr, err := net.ResolveUDPAddr("udp", entry)
 	if err != nil {
@@ -108,7 +112,7 @@ func fixedTwoNodeClient(t testing.TB, entry, pinFile string) hyclient.Client {
 			return nil
 		}},
 		CongestionConfig: hyclient.CongestionConfig{Type: "bbr", BBRProfile: "standard"},
-		QUICConfig:       hyclient.QUICConfig{InitialStreamReceiveWindow: 16 << 20, MaxStreamReceiveWindow: 16 << 20, InitialConnectionReceiveWindow: 32 << 20, MaxConnectionReceiveWindow: 32 << 20},
+		QUICConfig:       quicConfig,
 		BandwidthConfig:  hyclient.BandwidthConfig{MaxRx: 1_000_000_000},
 	})
 	if err != nil {

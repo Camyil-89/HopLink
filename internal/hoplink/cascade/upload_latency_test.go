@@ -46,6 +46,11 @@ type uploadMeasure struct {
 func measureUploadQueue(t *testing.T, drainBytesPerSec, uploadBytes int, streamWindow, connWindow uint64) uploadMeasure {
 	t.Helper()
 	client, target, received := firstHopFixture(t, drainBytesPerSec, streamWindow, connWindow)
+	return measureClientUploadQueue(t, client, target, received, drainBytesPerSec, uploadBytes)
+}
+
+func measureClientUploadQueue(t *testing.T, client hyclient.Client, target string, received *atomic.Int64, drainBytesPerSec, uploadBytes int) uploadMeasure {
+	t.Helper()
 	start := time.Now()
 	stream, err := client.TCP(target)
 	if err != nil {

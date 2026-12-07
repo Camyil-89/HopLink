@@ -34,6 +34,27 @@ func TestUDPCodecRoundTrip(t *testing.T) {
 	}
 }
 
+func TestUDPCodecReadRetainsPreviousPayload(t *testing.T) {
+	var buf bytes.Buffer
+	for _, value := range []byte{1, 2} {
+		if err := writeUDP(&buf, "127.0.0.1:1234", bytes.Repeat([]byte{value}, 1200)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	_, first, err := readUDP(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, second, err := readUDP(&buf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second[0] = 3
+	if !bytes.Equal(first, bytes.Repeat([]byte{1}, 1200)) {
+		t.Fatal("next read reused queued payload storage")
+	}
+}
+
 func TestUDPRelayOpaqueEcho(t *testing.T) {
 	if testing.Short() {
 		t.Skip("skipping SSH relay integration in -short mode")

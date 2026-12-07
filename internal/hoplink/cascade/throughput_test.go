@@ -155,8 +155,12 @@ func throughputChain(t testing.TB, mode string, hops int) net.Conn {
 
 func TestCascadeOpaqueThroughput(t *testing.T) {
 	t.Setenv("HOPLINK_BENCH_LEGACY", "0")
-	for _, mode := range []string{"salamander", "gecko"} {
-		t.Run(mode, func(t *testing.T) {
+	for _, mode := range []string{"", "salamander", "gecko"} {
+		name := mode
+		if name == "" {
+			name = "plain"
+		}
+		t.Run(name, func(t *testing.T) {
 			stream := throughputChain(t, mode, 2)
 			if _, err := io.Copy(stream, &blockReader{data: make([]byte, 1<<20)}); err != nil {
 				t.Fatal(err)

@@ -105,9 +105,9 @@ func (u *Upstream) maintain() {
 		if deliver == nil {
 			continue
 		}
-		packet := append([]byte(nil), payload...)
+		// wire.Read owns this buffer; it is not reused by the next read.
 		select {
-		case deliver <- packet:
+		case deliver <- payload:
 		default:
 		}
 	}

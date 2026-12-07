@@ -79,15 +79,16 @@ type PacketConn struct {
 	writeScratch []byte
 	writeWire    []byte
 	pc           net.PacketConn
-	queue        []queuedPacket
 	pending      map[geckoKey]*geckoAssembly
 	modeName     string
 	salt         [4096]byte
 
-	batchOnce sync.Once
-	batchOff  bool
-	batch     batchReader
-	batchMsgs []ipv4.Message
+	batchOnce  sync.Once
+	batchOff   bool
+	batch      batchReader
+	batchMsgs  []ipv4.Message
+	batchNext  int
+	batchCount int
 }
 
 // batchReader is ipv4/ipv6 PacketConn.ReadBatch. On Linux that is recvmmsg.
@@ -98,11 +99,6 @@ type batchReader interface {
 type geckoKey struct {
 	addr string
 	id   byte
-}
-
-type queuedPacket struct {
-	data []byte
-	addr net.Addr
 }
 
 type geckoAssembly struct {
@@ -151,13 +147,39 @@ func (c *PacketConn) ReadFrom(out []byte) (int, net.Addr, error) {
 	c.readMu.Lock()
 	defer c.readMu.Unlock()
 	for {
-		if len(c.queue) != 0 {
-			p := c.queue[0]
-			c.queue = c.queue[1:]
-			return copy(out, p.data), p.addr, nil
+		if c.batchNext < c.batchCount {
+			msg := &c.batchMsgs[c.batchNext]
+			c.batchNext++
+			if len(msg.Buffers) == 0 || msg.N > len(msg.Buffers[0]) || msg.N <= SalamanderSaltSize {
+				continue
+			}
+			// The caller owns out. Batch wire buffers can be reused after all
+			// messages are consumed, without allocating plaintext or a queue.
+			wire := msg.Buffers[0][:msg.N]
+			plain := out
+			if len(out) < msg.N-SalamanderSaltSize {
+				// Preserve PacketConn's datagram truncation behavior for small
+				// callers. The common QUIC path decrypts directly into out.
+				plain = wire[SalamanderSaltSize:]
+			}
+			n, ok := c.unmaskInto(wire, plain)
+			if !ok {
+				continue
+			}
+			if len(out) < n {
+				n = copy(out, plain[:n])
+			}
+			addr := msg.Addr
+			if udp, ok := addr.(*net.UDPAddr); ok && udp != nil {
+				addr = c.cacheReadPeer(udp.AddrPort())
+			}
+			if log.TraceEnabled() {
+				log.Tracef("[HY2_UDP_RX] peer=%s wire_bytes=%d obfs=%s", addr, msg.N, c.modeName)
+			}
+			return n, addr, nil
 		}
-		// Salamander has no reassembly, so a recvmmsg batch can be unmasked
-		// up front. One ReadFrom then feeds QUIC from the queue. That is the
+		// Salamander has no reassembly, so a recvmmsg batch can feed QUIC
+		// one packet at a time from reusable wire buffers. That is the
 		// upload direction: the server is receiving.
 		if c.mode == modeSalamander && !c.batchOff {
 			if udp, ok := c.pc.(*net.UDPConn); ok {
@@ -266,19 +288,7 @@ func (c *PacketConn) pullBatch(udp *net.UDPConn) error {
 		}
 		return err
 	}
-	for i := 0; i < n; i++ {
-		msg := &c.batchMsgs[i]
-		if msg.N <= SalamanderSaltSize || len(msg.Buffers) == 0 {
-			continue
-		}
-		wire := msg.Buffers[0][:msg.N]
-		plain := make([]byte, msg.N-SalamanderSaltSize)
-		copied, ok := c.unmaskInto(wire, plain)
-		if !ok {
-			continue
-		}
-		c.queue = append(c.queue, queuedPacket{data: plain[:copied], addr: cloneUDPAddr(msg.Addr)})
-	}
+	c.batchNext, c.batchCount = 0, n
 	return nil
 }
 
@@ -298,14 +308,12 @@ func (c *PacketConn) ensureBatch(udp *net.UDPConn) {
 	})
 }
 
-func cloneUDPAddr(addr net.Addr) net.Addr {
-	udp, ok := addr.(*net.UDPAddr)
-	if !ok || udp == nil {
-		return addr
+func (c *PacketConn) cacheReadPeer(peer netip.AddrPort) *net.UDPAddr {
+	if c.readAddr == nil || peer != c.readPeer {
+		c.readPeer = peer
+		c.readAddr = net.UDPAddrFromAddrPort(peer)
 	}
-	ip := make(net.IP, len(udp.IP))
-	copy(ip, udp.IP)
-	return &net.UDPAddr{IP: ip, Port: udp.Port, Zone: udp.Zone}
+	return c.readAddr
 }
 
 func (c *PacketConn) readPacket(wire []byte) (int, net.Addr, error) {
@@ -314,11 +322,7 @@ func (c *PacketConn) readPacket(wire []byte) (int, net.Addr, error) {
 		if err != nil {
 			return n, nil, err
 		}
-		if c.readAddr == nil || peer != c.readPeer {
-			c.readPeer = peer
-			c.readAddr = net.UDPAddrFromAddrPort(peer)
-		}
-		return n, c.readAddr, nil
+		return n, c.cacheReadPeer(peer), nil
 	}
 	return c.pc.ReadFrom(wire)
 }

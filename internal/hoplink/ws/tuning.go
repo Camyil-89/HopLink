@@ -40,34 +40,41 @@ func packFrames(ch <-chan []byte, first []byte, scratch []byte, done <-chan stru
 	scratch = append(scratch[:0], first...)
 	wire.ReleaseFrame(first)
 	deadline := time.Now().Add(coalesceWait)
+	var timer *time.Timer
 	for len(scratch) < coalesceLimit {
-		wait := time.Until(deadline)
-		if wait <= 0 {
-			break
-		}
-		timer := time.NewTimer(wait)
+		var next []byte
+		var ok bool
 		select {
 		case <-done:
-			timer.Stop()
 			return scratch, nil
-		case next, ok := <-ch:
-			if !timer.Stop() {
-				select {
-				case <-timer.C:
-				default:
+		case next, ok = <-ch:
+		default:
+			// Queued frames need no timers. Start one only when waiting for
+			// more traffic, and keep the original deadline for the whole batch.
+			if timer == nil {
+				wait := time.Until(deadline)
+				if wait <= 0 {
+					return scratch, nil
 				}
+				timer = time.NewTimer(wait)
+				defer timer.Stop()
 			}
-			if !ok {
+			select {
+			case <-done:
+				return scratch, nil
+			case next, ok = <-ch:
+			case <-timer.C:
 				return scratch, nil
 			}
-			if len(scratch)+len(next) > coalesceLimit {
-				return scratch, next
-			}
-			scratch = append(scratch, next...)
-			wire.ReleaseFrame(next)
-		case <-timer.C:
+		}
+		if !ok {
 			return scratch, nil
 		}
+		if len(scratch)+len(next) > coalesceLimit {
+			return scratch, next
+		}
+		scratch = append(scratch, next...)
+		wire.ReleaseFrame(next)
 	}
 	return scratch, nil
 }

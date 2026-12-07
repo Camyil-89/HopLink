@@ -3,15 +3,12 @@ package hysteria
 import "net"
 
 const (
-	// HY2 listener. The read buffer is extra upload queue in front of QUIC
-	// flow control, so it stays near one RTT of a 200 Mbit/s hop. The write
-	// buffer only absorbs download bursts; BBR paces what is sent.
-	udpReadBufferBytes  = 1 << 20
-	udpWriteBufferBytes = 4 << 20
-	// Relay listen socket: many peers, moderate kernel footprint.
-	udpRelayListenBytes = 4 << 20
-	// Per-relay upstream session socket: one QUIC flow, default-ish kernel buffers.
-	udpRelaySessionBytes = 512 << 10
+	// Absorb short bursts at high packet rates. These are socket memory
+	// budgets, not bandwidth limits, and memory is occupied by queued data.
+	udpReadBufferBytes   = 8 << 20
+	udpWriteBufferBytes  = 8 << 20
+	udpRelayListenBytes  = 8 << 20
+	udpRelaySessionBytes = 4 << 20
 )
 
 func GrowUDPBuffers(pc net.PacketConn) {
@@ -36,6 +33,7 @@ func setUDPReadBuffer(pc net.PacketConn, nbytes int) {
 	type readSetter interface{ SetReadBuffer(int) error }
 	if c, ok := pc.(readSetter); ok {
 		_ = c.SetReadBuffer(nbytes)
+		ensureUDPBuffer(pc, nbytes, true)
 	}
 }
 
@@ -43,5 +41,6 @@ func setUDPWriteBuffer(pc net.PacketConn, nbytes int) {
 	type writeSetter interface{ SetWriteBuffer(int) error }
 	if c, ok := pc.(writeSetter); ok {
 		_ = c.SetWriteBuffer(nbytes)
+		ensureUDPBuffer(pc, nbytes, false)
 	}
 }

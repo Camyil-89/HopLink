@@ -54,7 +54,9 @@ func TestEndToEndHysteriaThroughTwoUDPRelays(t *testing.T) {
 				}
 				return nil
 			}},
-			BandwidthConfig: hyclient.BandwidthConfig{MaxRx: 1_000_000_000},
+			// Even a client's explicit 40 Mbit/s hint must negotiate automatic
+			// congestion control with this server, rather than a fixed rate.
+			BandwidthConfig: hyclient.BandwidthConfig{MaxRx: 5_000_000, MaxTx: 5_000_000},
 		})
 		if err != nil {
 			t.Fatal(err)

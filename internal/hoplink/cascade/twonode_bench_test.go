@@ -101,6 +101,15 @@ func twoNodeTransfer(stream net.Conn, direction string) error {
 }
 
 func twoNodeClient(t testing.TB) (hyclient.Client, string) {
+	return twoNodeClientWithOptions(t, twoNodeOptions{})
+}
+
+type twoNodeOptions struct {
+	exitOutbound hyserver.Outbound
+	clientQUIC   *hyclient.QUICConfig
+}
+
+func twoNodeClientWithOptions(t testing.TB, options twoNodeOptions) (hyclient.Client, string) {
 	t.Helper()
 	certPEM, keyPEM, err := hysteria.GenerateCertificate("localhost")
 	if err != nil {
@@ -131,6 +140,9 @@ func twoNodeClient(t testing.TB) (hyclient.Client, string) {
 		port := pc.LocalAddr().(*net.UDPAddr).Port
 		cfg := hysteria.ExitServerConfig(pc, []tls.Certificate{cert}, "test-chain-key", nil)
 		cfg.Outbound = newDirectOutbound()
+		if options.exitOutbound != nil && next == "" {
+			cfg.Outbound = options.exitOutbound
+		}
 		if next != "" {
 			upstream, e := newUpstreamPool(next, "test-chain-key", "localhost", pin, "salamander", "test-mask-password")
 			if e != nil {
@@ -156,7 +168,12 @@ func twoNodeClient(t testing.TB) (hyclient.Client, string) {
 	}
 	exit := start("")
 	entry := start(exit)
-	client := fixedTwoNodeClient(t, entry, pin)
+	var client hyclient.Client
+	if options.clientQUIC != nil {
+		client = fixedTwoNodeClientWithQUIC(t, entry, pin, *options.clientQUIC)
+	} else {
+		client = fixedTwoNodeClient(t, entry, pin)
+	}
 	t.Cleanup(func() { _ = client.Close() })
 	listener, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
