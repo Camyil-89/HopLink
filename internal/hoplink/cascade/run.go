@@ -132,7 +132,7 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	serveErr := make(chan error, 1)
 	go func() { serveErr <- srv.Serve() }()
-	log.Infof("[HY2_CASCADE_START] role=%s listen=%s next=%s domain_rules=%d sni_rules=%d obfs=%s", role, listen, nextAddr, domainPatterns.RuleCount(), sniPatterns.RuleCount(), obfsMode)
+	log.Infof("[HY2_CASCADE_START] role=%s listen=%s next=%s domain_rules=%d sni_rules=%d obfs=%s advertised_receive_mbps=%d", role, listen, nextAddr, domainPatterns.RuleCount(), sniPatterns.RuleCount(), obfsMode, hysteria.AdvertisedReceiveBytesPerSecond*8/1_000_000)
 	select {
 	case <-ctx.Done():
 		_ = srv.Close()
