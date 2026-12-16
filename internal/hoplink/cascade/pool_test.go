@@ -58,11 +58,11 @@ func TestUpstreamPoolConcurrentDistributionAndClose(t *testing.T) {
 }
 
 func TestUpstreamPoolNoNextAndInvalidPin(t *testing.T) {
-	p, err := newUpstreamPool(" ", "test", "", "", "salamander", "test-mask")
+	p, err := newUpstreamPool(" ", "test", "", "", "salamander", "test-mask", "")
 	if p != nil || err != nil {
 		t.Fatalf("no next: %v, %v", p, err)
 	}
-	if _, err = newUpstreamPool("127.0.0.1:12345", "test", "", t.TempDir()+"/missing.crt", "salamander", "test-mask"); err == nil {
+	if _, err = newUpstreamPool("127.0.0.1:12345", "test", "", t.TempDir()+"/missing.crt", "salamander", "test-mask", ""); err == nil {
 		t.Fatal("missing pin accepted")
 	}
 }

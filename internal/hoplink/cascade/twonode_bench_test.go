@@ -144,7 +144,7 @@ func twoNodeClientWithOptions(t testing.TB, options twoNodeOptions) (hyclient.Cl
 			cfg.Outbound = options.exitOutbound
 		}
 		if next != "" {
-			upstream, e := newUpstreamPool(next, "test-chain-key", "localhost", pin, "salamander", "test-mask-password")
+			upstream, e := newUpstreamPool(next, "test-chain-key", "localhost", pin, "salamander", "test-mask-password", "")
 			if e != nil {
 				t.Fatal(e)
 			}

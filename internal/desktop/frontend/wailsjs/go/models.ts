@@ -25,6 +25,10 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources?: string;
 	    cascadeRefreshHours: number;
+	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpDeviceId?: string;
+	    cascadeWarpToken?: string;
+	    cascadeWarpPrivateKey?: string;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -61,6 +65,10 @@ export namespace desktop {
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
 	        this.cascadeRuleSources = source["cascadeRuleSources"];
 	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
+	        this.cascadeWarpEnabled = source["cascadeWarpEnabled"];
+	        this.cascadeWarpDeviceId = source["cascadeWarpDeviceId"];
+	        this.cascadeWarpToken = source["cascadeWarpToken"];
+	        this.cascadeWarpPrivateKey = source["cascadeWarpPrivateKey"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];
@@ -179,6 +187,10 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources: string;
 	    cascadeRefreshHours: number;
+	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpDeviceId?: string;
+	    cascadeWarpToken?: string;
+	    cascadeWarpPrivateKey?: string;
 	    disableServerPing?: boolean;
 	    relayTransportClientKey?: string;
 	    relayTransportClientPub?: string;
@@ -216,6 +228,10 @@ export namespace desktop {
 	        this.cascadeSNIPatterns = source["cascadeSNIPatterns"];
 	        this.cascadeRuleSources = source["cascadeRuleSources"];
 	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
+	        this.cascadeWarpEnabled = source["cascadeWarpEnabled"];
+	        this.cascadeWarpDeviceId = source["cascadeWarpDeviceId"];
+	        this.cascadeWarpToken = source["cascadeWarpToken"];
+	        this.cascadeWarpPrivateKey = source["cascadeWarpPrivateKey"];
 	        this.disableServerPing = source["disableServerPing"];
 	        this.relayTransportClientKey = source["relayTransportClientKey"];
 	        this.relayTransportClientPub = source["relayTransportClientPub"];

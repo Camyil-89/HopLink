@@ -79,7 +79,7 @@ func throughputChain(t testing.TB, mode string, hops int) net.Conn {
 		}
 		cfg := hysteria.ExitServerConfig(pc, []tls.Certificate{cert}, "benchmark-chain", nil)
 		if next != "" {
-			upstream, e := newUpstreamPool(next, "benchmark-chain", "localhost", pinFile, mode, "benchmark-mask")
+			upstream, e := newUpstreamPool(next, "benchmark-chain", "localhost", pinFile, mode, "benchmark-mask", "")
 			if e != nil {
 				t.Fatal(e)
 			}
@@ -119,7 +119,7 @@ func throughputChain(t testing.TB, mode string, hops int) net.Conn {
 		}
 	}
 	entry := startServer(next, true)
-	client, err := newUpstreamClient(entry, "benchmark-chain", "localhost", pinFile, mode, "benchmark-mask")
+	client, err := newUpstreamClient(entry, "benchmark-chain", "localhost", pinFile, mode, "benchmark-mask", "")
 	if err != nil {
 		t.Fatal(err)
 	}

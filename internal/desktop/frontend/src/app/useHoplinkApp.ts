@@ -214,6 +214,7 @@ export function useHoplinkApp() {
         cascadeSNIPatterns: s.cascadeSNIPatterns,
  cascadeRuleSources: s.cascadeRuleSources,
  cascadeRefreshHours: s.cascadeRefreshHours,
+        cascadeWarpEnabled: s.cascadeWarpEnabled,
         disableServerPing: s.disableServerPing,
       },
     );
@@ -519,6 +520,7 @@ export function useHoplinkApp() {
  state.cascadeRuleSources ?? "",
  state.cascadeRefreshHours || 6,
       !!state.disableServerPing,
+      !!state.cascadeWarpEnabled,
     )) as State;
     setState({ ...state, ...saved });
     setRouteStatuses((current) => {

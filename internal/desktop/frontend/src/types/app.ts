@@ -64,6 +64,7 @@ export type Route = {
   cascadeSNIPatterns?: string;
  cascadeRuleSources?: string;
  cascadeRefreshHours?: number;
+  cascadeWarpEnabled?: boolean;
   disableServerPing?: boolean;
 };
 
@@ -92,6 +93,7 @@ export type AppState = {
   cascadeSNIPatterns?: string;
  cascadeRuleSources?: string;
  cascadeRefreshHours?: number;
+  cascadeWarpEnabled?: boolean;
   disableServerPing?: boolean;
   knownHosts: Record<string, string>;
 };
@@ -125,6 +127,7 @@ export const emptyState: AppState = {
   cascadeSNIPatterns: "",
  cascadeRuleSources: "https://github.com/kyoresuas/ru-direct/releases/latest/download/ru-full.amnezia.json\nhttps://raw.githubusercontent.com/daviddt369/ru-not-ru-domain/main/rule-set/ru-all.json\nhttps://raw.githubusercontent.com/yularzhi/geosite_russia/release/geosite.dat",
  cascadeRefreshHours: 6,
+  cascadeWarpEnabled: false,
   disableServerPing: false,
   knownHosts: {},
 };

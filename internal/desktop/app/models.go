@@ -66,6 +66,10 @@ type AppConfig struct {
 	CascadeSNIPatterns      string            `json:"cascadeSNIPatterns,omitempty"`
 	CascadeRuleSources      string            `json:"cascadeRuleSources"`
 	CascadeRefreshHours     int               `json:"cascadeRefreshHours"`
+	CascadeWarpEnabled      bool              `json:"cascadeWarpEnabled,omitempty"`
+	CascadeWarpDeviceID     string            `json:"cascadeWarpDeviceId,omitempty"`
+	CascadeWarpToken        string            `json:"cascadeWarpToken,omitempty"`
+	CascadeWarpPrivateKey   string            `json:"cascadeWarpPrivateKey,omitempty"`
 	DisableServerPing       bool              `json:"disableServerPing,omitempty"`
 	RelayTransportClientKey string            `json:"relayTransportClientKey,omitempty"`
 	RelayTransportClientPub string            `json:"relayTransportClientPub,omitempty"`
@@ -98,6 +102,10 @@ type Route struct {
 	CascadeSNIPatterns      string   `json:"cascadeSNIPatterns,omitempty"`
 	CascadeRuleSources      *string  `json:"cascadeRuleSources,omitempty"`
 	CascadeRefreshHours     int      `json:"cascadeRefreshHours"`
+	CascadeWarpEnabled      bool     `json:"cascadeWarpEnabled,omitempty"`
+	CascadeWarpDeviceID     string   `json:"cascadeWarpDeviceId,omitempty"`
+	CascadeWarpToken        string   `json:"cascadeWarpToken,omitempty"`
+	CascadeWarpPrivateKey   string   `json:"cascadeWarpPrivateKey,omitempty"`
 	DisableServerPing       bool     `json:"disableServerPing,omitempty"`
 	RelayTransportClientKey string   `json:"relayTransportClientKey,omitempty"`
 	RelayTransportClientPub string   `json:"relayTransportClientPub,omitempty"`

@@ -155,6 +155,8 @@ func (a *App) prepareRoutesLocked() error {
 			Edges: append([]Edge{}, a.config.Edges...), SNI: a.config.SNI, Port: a.config.Port, EntryDomain: a.config.EntryDomain,
 			ChainKey: a.config.ChainKey, Certificate: a.config.Certificate, CertificateKey: a.config.CertificateKey,
 			ObfsType: a.config.ObfsType, ObfsPassword: a.config.ObfsPassword,
+			CascadeWarpEnabled: a.config.CascadeWarpEnabled, CascadeWarpDeviceID: a.config.CascadeWarpDeviceID,
+			CascadeWarpToken: a.config.CascadeWarpToken, CascadeWarpPrivateKey: a.config.CascadeWarpPrivateKey,
 		}}
 		a.config.ActiveRouteID = a.config.Routes[0].ID
 	}
@@ -315,6 +317,10 @@ func (a *App) storeActiveRouteLocked() {
 		sources := a.config.CascadeRuleSources
 		route.CascadeRuleSources = &sources
 		route.CascadeRefreshHours = a.config.CascadeRefreshHours
+		route.CascadeWarpEnabled = a.config.CascadeWarpEnabled
+		route.CascadeWarpDeviceID = a.config.CascadeWarpDeviceID
+		route.CascadeWarpToken = a.config.CascadeWarpToken
+		route.CascadeWarpPrivateKey = a.config.CascadeWarpPrivateKey
 		route.DisableServerPing = a.config.DisableServerPing
 		route.RelayTransportClientKey = a.config.RelayTransportClientKey
 		route.RelayTransportClientPub = a.config.RelayTransportClientPub
@@ -347,6 +353,10 @@ func (a *App) loadActiveRouteLocked() {
 			a.config.CascadeRuleSources = *route.CascadeRuleSources
 		}
 		a.config.CascadeRefreshHours = ruleRefreshHours(route.CascadeRefreshHours)
+		a.config.CascadeWarpEnabled = route.CascadeWarpEnabled
+		a.config.CascadeWarpDeviceID = route.CascadeWarpDeviceID
+		a.config.CascadeWarpToken = route.CascadeWarpToken
+		a.config.CascadeWarpPrivateKey = route.CascadeWarpPrivateKey
 		a.config.DisableServerPing = route.DisableServerPing
 		a.config.RelayTransportClientKey = route.RelayTransportClientKey
 		a.config.RelayTransportClientPub = route.RelayTransportClientPub

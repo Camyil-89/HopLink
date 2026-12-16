@@ -173,7 +173,7 @@ func firstHopFixture(t *testing.T, drainBytesPerSec int, streamWindow, connWindo
 		_ = srv.Close()
 		<-serveDone
 	})
-	client, err := newUpstreamClient(raw.LocalAddr().String(), "benchmark-chain", "localhost", pinFile, "salamander", "benchmark-mask")
+	client, err := newUpstreamClient(raw.LocalAddr().String(), "benchmark-chain", "localhost", pinFile, "salamander", "benchmark-mask", "")
 	if err != nil {
 		t.Fatal(err)
 	}

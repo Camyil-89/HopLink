@@ -31,6 +31,7 @@ export function routeSnapshot(
     cascadeSNIPatterns?: string;
  cascadeRuleSources?: string;
  cascadeRefreshHours?: number;
+    cascadeWarpEnabled?: boolean;
     disableServerPing?: boolean;
   },
 ) {
@@ -63,6 +64,7 @@ export function routeSnapshot(
       cascadeSNIPatterns: settings.cascadeSNIPatterns || "",
  cascadeRuleSources: settings.cascadeRuleSources ?? "",
  cascadeRefreshHours: settings.cascadeRefreshHours || 6,
+      cascadeWarpEnabled: !!settings.cascadeWarpEnabled,
       disableServerPing: !!settings.disableServerPing,
     },
   });

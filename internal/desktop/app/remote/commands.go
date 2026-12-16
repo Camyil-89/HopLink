@@ -21,7 +21,7 @@ func DisablePingCommand() string {
 
 func CleanupCommandAt(_ int, installDir, unitName string) string {
 	unitBase := strings.TrimSuffix(unitName, ".service")
-	units := ShellQuote("/etc/systemd/system/" + unitName)
+	units := ShellQuote("/etc/systemd/system/"+unitName) + " " + ShellQuote("/etc/systemd/system/"+unitBase+"-warp.service")
 	if unitBase != "hoplink" {
 		units += " /etc/systemd/system/" + unitBase + "-*.service"
 	}
