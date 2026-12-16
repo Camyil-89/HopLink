@@ -191,6 +191,38 @@ export function SettingsTab({
               пользователи на входном узле.
             </small>
           </label>
+          {chainMode === "hy2-cascade" && (
+            <div className="field">
+              <span className="settings-label-help">
+                Транспорт первого перехода
+                <SettingsHelp label="Как работает транспорт первого перехода">
+                  <b>Подключение без WARP</b>
+                  <span className="warp-flow" aria-label="Первый узел соединяется напрямую со вторым">
+                    <span>Первый узел</span><i>→</i><span>Второй узел</span>
+                  </span>
+                  <b>Подключение через WARP</b>
+                  <span className="warp-flow" aria-label="Первый узел соединяется со вторым через WARP">
+                    <span>Первый узел</span><i>→</i><span className="warp-relay">Cloudflare WARP</span><i>→</i><span>Второй узел</span>
+                  </span>
+                  <span>С включённым WARP ТСПУ на стороне первого узла видит соединение с сетью Cloudflare, а адрес второго сервера скрыт за туннелем WARP. Через WARP направляется только межсерверный UDP каскада.</span>
+                </SettingsHelp>
+              </span>
+              <div className="settings-ping-row">
+                <label className="checkbox-field settings-toggle-field">
+                  <input
+                    type="checkbox"
+                    checked={!!state.cascadeWarpEnabled}
+                    onChange={(event) =>
+                      onChange({ cascadeWarpEnabled: event.target.checked })
+                    }
+                  />
+                  <span>
+                    Первый узел подключается ко второму через Cloudflare WARP
+                  </span>
+                </label>
+              </div>
+            </div>
+          )}
           <label className="field">
             SNI
             <input

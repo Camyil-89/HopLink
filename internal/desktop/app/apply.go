@@ -9,6 +9,7 @@ import (
 	"golang.org/x/crypto/ssh"
 	"hoplink/internal/desktop/app/remote"
 	"io"
+	"net"
 	"os"
 	"strings"
 )
@@ -67,6 +68,16 @@ func (a *App) apply(ctx context.Context) error {
 	order, e := orderedChain(servers, edges)
 	if e != nil {
 		return e
+	}
+	// Resolve deployment targets once to IPv4 so every inter-node hop uses the
+	// same address family, including when a hostname publishes both A and AAAA.
+	ipv4Order := append([]Server(nil), order...)
+	for i := range ipv4Order {
+		ipv4, resolveErr := resolveServerIPv4(ctx, order[i].Host)
+		if resolveErr != nil {
+			return fmt.Errorf("сервер %s: не удалось определить IPv4-адрес: %w", order[i].Host, resolveErr)
+		}
+		ipv4Order[i].Host = ipv4
 	}
 	chainHosts := make([]string, len(order))
 	for i, server := range order {
@@ -186,6 +197,30 @@ func (a *App) apply(ctx context.Context) error {
 		}
 		a.log(fmt.Sprintf("Сервер готов: %s; пользователь %s, Linux/%s, systemctl и base64 доступны.", s.Host, remoteUser, archs[i]))
 	}
+	var warpProfile []byte
+	xrayBinary := ""
+	if isCascadeMode(cfg) && cfg.CascadeWarpEnabled {
+		if len(order) < 2 {
+			return fmt.Errorf("для WARP-каскада добавьте минимум два узла")
+		}
+		cfg, e = a.ensureWarpCredentials(ctx, cfg)
+		if e != nil {
+			return e
+		}
+		next := net.JoinHostPort(ipv4Order[1].Host, fmt.Sprint(cfg.Port))
+		var warpEndpoint string
+		warpProfile, _, warpEndpoint, e = buildWarpXrayConfig(ctx, cfg, next)
+		if e != nil {
+			return fmt.Errorf("получить параметры WARP для межсерверного канала: %w", e)
+		}
+		a.log("WARP WireGuard endpoint: " + warpEndpoint)
+		a.log("WARP-профиль зарегистрирован; через него будет направлен только UDP-канал первого узла ко второму.")
+		xrayBinary, e = a.downloadXrayBinary(ctx, archs[0])
+		if e != nil {
+			return fmt.Errorf("подготовить WARP WireGuard-выход Xray: %w", e)
+		}
+		defer os.Remove(xrayBinary)
+	}
 	if cfg.DisableServerPing {
 		a.log("Отключаю ответ на ICMP ping на узлах маршрута (пропускаю, если уже отключено)…")
 		for i, s := range order {
@@ -236,6 +271,21 @@ func (a *App) apply(ctx context.Context) error {
 		}
 		if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/HopLink"), []byte(base64.StdEncoding.EncodeToString(binary))); e != nil {
 			return fmt.Errorf("загрузка бинарника на %s: %w", s.Host, e)
+		}
+		if i == 0 && xrayBinary != "" {
+			xrayData, readErr := os.ReadFile(xrayBinary)
+			if readErr != nil {
+				return readErr
+			}
+			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/xray"), []byte(base64.StdEncoding.EncodeToString(xrayData))); e != nil {
+				return fmt.Errorf("загрузка Xray на %s: %w", s.Host, e)
+			}
+			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/warp_xray.json"), []byte(base64.StdEncoding.EncodeToString(warpProfile))); e != nil {
+				return fmt.Errorf("загрузка конфигурации WARP на %s: %w", s.Host, e)
+			}
+			if _, e = runServerContext(ctx, clients[i], s, "chmod 700 "+remote.ShellQuote(stage+"/xray")+" && "+remote.ShellQuote(stage+"/xray")+" run -test -config "+remote.ShellQuote(stage+"/warp_xray.json"), nil); e != nil {
+				return fmt.Errorf("проверка конфигурации WARP на %s: %w", s.Host, e)
+			}
 		}
 		capabilities, capabilityErr := runServerContext(ctx, clients[i], s, "chmod 700 "+remote.ShellQuote(stage+"/HopLink")+" && "+remote.ShellQuote(stage+"/HopLink")+" -capabilities", nil)
 		if capabilityErr != nil {
@@ -358,12 +408,16 @@ func (a *App) apply(ctx context.Context) error {
 				return e
 			}
 		}
-		args := routeNodeArgs(cfg, order, i, installDir)
+		args := routeNodeArgs(cfg, ipv4Order, i, installDir)
 		q := make([]string, len(args))
 		for j, x := range args {
 			q[j] = remote.ShellQuote(x)
 		}
-		unit := "[Unit]\nDescription=HopLink Hysteria2 relay\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + strings.Join(q, " ") + "\nRestart=on-failure\nRestartSec=3\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
+		unitDependencies := ""
+		if cascade && i == 0 && cfg.CascadeWarpEnabled {
+			unitDependencies = " " + warpUnitName(unitName)
+		}
+		unit := "[Unit]\nDescription=HopLink Hysteria2 relay\nAfter=network-online.target" + unitDependencies + "\nWants=network-online.target" + unitDependencies + "\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + strings.Join(q, " ") + "\nRestart=on-failure\nRestartSec=3\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
 		uploadUsers := (cascade && i == 0) || (!cascade && i == last)
 		uploadCerts := cascade || i == last
 		if uploadUsers {
@@ -395,7 +449,19 @@ func (a *App) apply(ctx context.Context) error {
 		if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/"+unitName), []byte(base64.StdEncoding.EncodeToString([]byte(unit)))); e != nil {
 			return e
 		}
-		install := "set -eu; systemctl stop " + unitName + " 2>/dev/null || true; install -d -m 700 " + remote.ShellQuote(installDir) + "; install -m 755 " + remote.ShellQuote(stage+"/HopLink") + " " + remote.ShellQuote(installDir+"/HopLink") + "; install -m 644 " + remote.ShellQuote(stage+"/"+unitName) + " /etc/systemd/system/" + unitName + "; "
+		if i == 0 && cascade && cfg.CascadeWarpEnabled {
+			warpUnitData := warpSystemdUnit(installDir, installDir+"/warp_xray.json")
+			if _, e = runServerContext(ctx, clients[i], s, "base64 -d > "+remote.ShellQuote(stage+"/"+warpUnitName(unitName)), []byte(base64.StdEncoding.EncodeToString([]byte(warpUnitData)))); e != nil {
+				return e
+			}
+		}
+		warpUnit := warpUnitName(unitName)
+		install := "set -eu; systemctl stop " + unitName + " 2>/dev/null || true; systemctl stop " + warpUnit + " 2>/dev/null || true; install -d -m 700 " + remote.ShellQuote(installDir) + "; install -m 755 " + remote.ShellQuote(stage+"/HopLink") + " " + remote.ShellQuote(installDir+"/HopLink") + "; install -m 644 " + remote.ShellQuote(stage+"/"+unitName) + " /etc/systemd/system/" + unitName + "; "
+		if cascade && cfg.CascadeWarpEnabled && i == 0 {
+			install += "install -m 755 " + remote.ShellQuote(stage+"/xray") + " " + remote.ShellQuote(installDir+"/xray") + "; install -m 600 " + remote.ShellQuote(stage+"/warp_xray.json") + " " + remote.ShellQuote(installDir+"/warp_xray.json") + "; install -m 644 " + remote.ShellQuote(stage+"/"+warpUnit) + " /etc/systemd/system/" + warpUnit + "; "
+		} else {
+			install += "systemctl disable --now " + warpUnit + " 2>/dev/null || true; rm -f -- /etc/systemd/system/" + warpUnit + " " + remote.ShellQuote(installDir+"/xray") + " " + remote.ShellQuote(installDir+"/warp_xray.json") + "; "
+		}
 		if cascade {
 			install += "install -m 600 " + remote.ShellQuote(stage+"/shared.key") + " " + remote.ShellQuote(installDir+"/shared.key") + "; install -m 644 " + remote.ShellQuote(stage+"/hy2-server.crt") + " " + remote.ShellQuote(installDir+"/hy2-server.crt") + "; install -m 600 " + remote.ShellQuote(stage+"/hy2-server.key") + " " + remote.ShellQuote(installDir+"/hy2-server.key") + "; "
 			if i == 0 {
@@ -439,10 +505,22 @@ func (a *App) apply(ctx context.Context) error {
 			install += "install -m 600 " + remote.ShellQuote(stage+"/relay_ssh_host.key") + " " + remote.ShellQuote(installDir+"/relay_ssh_host.key") + "; install -m 600 " + remote.ShellQuote(stage+"/relay_transport_auth") + " " + remote.ShellQuote(installDir+"/relay_transport_auth") + "; "
 		}
 		install += "rm -rf -- " + remote.ShellQuote(stage) + "; systemctl daemon-reload; systemctl enable " + unitName
+		if cascade && cfg.CascadeWarpEnabled && i == 0 {
+			install += " && systemctl enable " + warpUnit
+		}
 		a.log(fmt.Sprintf("Устанавливаю бинарник и конфигурацию на %s; настраиваю systemd-службу %s…", s.Host, unitName))
 		if _, e = runServerContext(ctx, clients[i], s, install, nil); e != nil {
 			return fmt.Errorf("установка %s: %w", s.Host, e)
 		}
+	}
+	if isCascadeMode(cfg) && cfg.CascadeWarpEnabled {
+		warpUnit := warpUnitName(unitName)
+		command := remote.ShellQuote(installDir+"/xray") + " run -test -config " + remote.ShellQuote(installDir+"/warp_xray.json") + " && systemctl restart " + warpUnit + " && sleep 2 && systemctl is-active --quiet " + warpUnit
+		if _, e = runServerContext(ctx, clients[0], order[0], command, nil); e != nil {
+			out, _ := runServerContext(ctx, clients[0], order[0], "systemctl status "+warpUnit+" --no-pager -l; journalctl -u "+warpUnit+" -n 40 --no-pager", nil)
+			return fmt.Errorf("%s: WARP-транспорт не запустился: %w\n%s", order[0].Host, e, out)
+		}
+		a.log("Изолированный WARP-транспорт на первом узле активен.")
 	}
 	a.log("\u0417\u0430\u043f\u0443\u0441\u043a\u0430\u044e \u0446\u0435\u043f\u043e\u0447\u043a\u0443 \u0432 \u043e\u0431\u0440\u0430\u0442\u043d\u043e\u043c \u043f\u043e\u0440\u044f\u0434\u043a\u0435...")
 	for i := len(order) - 1; i >= 0; i-- {
@@ -490,4 +568,24 @@ func (a *App) apply(ctx context.Context) error {
 	}
 	a.log("Синхронизация цепочки завершена.")
 	return nil
+}
+
+func resolveServerIPv4(ctx context.Context, host string) (string, error) {
+	host = strings.Trim(strings.TrimSpace(host), "[]")
+	if ip := net.ParseIP(host); ip != nil {
+		if ip4 := ip.To4(); ip4 != nil {
+			return ip4.String(), nil
+		}
+		return "", fmt.Errorf("указан только IPv6-адрес")
+	}
+	ips, err := net.DefaultResolver.LookupIP(ctx, "ip4", host)
+	if err != nil {
+		return "", err
+	}
+	for _, ip := range ips {
+		if ip4 := ip.To4(); ip4 != nil {
+			return ip4.String(), nil
+		}
+	}
+	return "", fmt.Errorf("DNS не вернул A-запись")
 }

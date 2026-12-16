@@ -21,7 +21,7 @@ import (
 
 // Run terminates HY2 only at entry and exit. Middle nodes forward opaque,
 // already obfuscated packets belonging to the entry-to-exit QUIC session.
-func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nextAddr, domainPatternsFile, sniPatternsFile, trustCert, obfsMode, obfsKeyFile string, refreshHours int) error {
+func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nextAddr, domainPatternsFile, sniPatternsFile, trustCert, obfsMode, obfsKeyFile, warpProxy string, refreshHours int) error {
 	switch refreshHours {
 	case 1, 2, 4, 6, 8, 12, 16, 24:
 	default:
@@ -99,7 +99,10 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	if trust == "" {
 		trust = certPath
 	}
-	upstream, err := newUpstreamPool(nextAddr, password, sni, trust, obfsMode, obfsPassword)
+	if role != "entry" && warpProxy != "" {
+		return fmt.Errorf("WARP-транспорт доступен только на входном узле каскада")
+	}
+	upstream, err := newUpstreamPool(nextAddr, password, sni, trust, obfsMode, obfsPassword, warpProxy)
 	if err != nil {
 		_ = pc.Close()
 		return err

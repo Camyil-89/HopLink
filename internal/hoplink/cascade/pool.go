@@ -23,13 +23,13 @@ type upstreamPool struct {
 	closeErr error
 }
 
-func newUpstreamPool(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword string) (hyclient.Client, error) {
+func newUpstreamPool(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy string) (hyclient.Client, error) {
 	if strings.TrimSpace(nextAddr) == "" {
 		return nil, nil
 	}
 	p := &upstreamPool{}
 	for i := 0; i < upstreamPoolSize; i++ {
-		client, err := newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword)
+		client, err := newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy)
 		if err != nil {
 			_ = p.Close()
 			return nil, err

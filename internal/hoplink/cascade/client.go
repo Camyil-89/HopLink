@@ -18,19 +18,47 @@ import (
 
 type obfsConnFactory struct {
 	mode, password string
+	warpProxy      string
 }
 
-func (f obfsConnFactory) New(_ net.Addr) (net.PacketConn, error) {
+func (f obfsConnFactory) New(remote net.Addr) (net.PacketConn, error) {
 	// Local ephemeral port — same as hysteria udpConnFactory (must not bind to ServerAddr).
-	pc, err := net.ListenUDP("udp", nil)
+	udpConn, err := net.ListenUDP("udp", nil)
 	if err != nil {
 		return nil, err
 	}
-	hysteria.GrowUDPBuffers(pc)
+	hysteria.GrowUDPBuffers(udpConn)
+	var pc net.PacketConn = udpConn
+	if f.warpProxy != "" {
+		proxyAddr, resolveErr := net.ResolveUDPAddr("udp", f.warpProxy)
+		if resolveErr != nil {
+			_ = pc.Close()
+			return nil, fmt.Errorf("resolve local WARP proxy %s: %w", f.warpProxy, resolveErr)
+		}
+		pc = &warpProxyPacketConn{UDPConn: udpConn, proxy: proxyAddr, remote: remote}
+	}
 	if f.mode == "" {
 		return pc, nil
 	}
 	return obfs.NewPacketConn(pc, f.mode, f.password)
+}
+
+// warpProxyPacketConn sends the HY2 datagrams to a loopback Xray dokodemo-door
+// inbound. Xray routes that fixed UDP destination through its WARP WireGuard
+// outbound. The caller continues to see the original cascade-next address.
+type warpProxyPacketConn struct {
+	*net.UDPConn
+	proxy  *net.UDPAddr
+	remote net.Addr
+}
+
+func (c *warpProxyPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
+	return c.UDPConn.WriteToUDP(p, c.proxy)
+}
+
+func (c *warpProxyPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
+	n, _, err := c.UDPConn.ReadFromUDP(p)
+	return n, c.remote, err
 }
 
 func loadCertPin(path string) (pin []byte, serverName string, err error) {
@@ -50,7 +78,7 @@ func loadCertPin(path string) (pin []byte, serverName string, err error) {
 	return sum[:], cert.Subject.CommonName, nil
 }
 
-func newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword string) (hyclient.Client, error) {
+func newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy string) (hyclient.Client, error) {
 	nextAddr = strings.TrimSpace(nextAddr)
 	if nextAddr == "" {
 		return nil, nil
@@ -72,8 +100,9 @@ func newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPasswor
 			ServerAddr: addr,
 			Auth:       chainKey,
 			ConnFactory: obfsConnFactory{
-				mode:     obfsMode,
-				password: obfsPassword,
+				mode:      obfsMode,
+				password:  obfsPassword,
+				warpProxy: warpProxy,
 			},
 			TLSConfig: hyclient.TLSConfig{
 				ServerName:         tlsServerName,

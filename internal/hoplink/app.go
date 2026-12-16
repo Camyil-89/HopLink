@@ -27,6 +27,7 @@ func Run() {
 	mode := flag.String("mode", "hy2-forward", "режим узла: udp-relay, hy2-forward (выход) или hy2-cascade")
 	cascadeRole := flag.String("cascade-role", "", "роль каскада: entry, hop или exit")
 	cascadeNext := flag.String("cascade-next", "", "адрес следующего узла HY2 host:port")
+	cascadeWarpProxy := flag.String("cascade-warp-proxy", "", "локальный UDP-вход WARP-транспорта host:port")
 	cascadeDomainPatterns := flag.String("cascade-domain-patterns-file", "", "файл regex для прямого выхода с входа по домену")
 	cascadeSNIPatterns := flag.String("cascade-sni-patterns-file", "", "файл regex для прямого выхода с входа по SNI TLS")
 	cascadeRefreshHours := flag.Int("cascade-rules-refresh-hours", 6, "rule source refresh interval in hours")
@@ -98,7 +99,7 @@ func Run() {
 		ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 		defer stop()
 		_ = ctx
-		if err := cascade.Run(*listen, *cascadeRole, *key, *sni, *cert, *certKey, *certDir, *usersFile, *cascadeNext, *cascadeDomainPatterns, *cascadeSNIPatterns, *cascadeTrustCert, *hy2Obfs, *hy2ObfsKeyFile, *cascadeRefreshHours); err != nil {
+		if err := cascade.Run(*listen, *cascadeRole, *key, *sni, *cert, *certKey, *certDir, *usersFile, *cascadeNext, *cascadeDomainPatterns, *cascadeSNIPatterns, *cascadeTrustCert, *hy2Obfs, *hy2ObfsKeyFile, *cascadeWarpProxy, *cascadeRefreshHours); err != nil {
 			log.Fatalf("Hysteria2 cascade: %v", err)
 		}
 		return

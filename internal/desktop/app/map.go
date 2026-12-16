@@ -34,7 +34,7 @@ func (a *App) SaveMap(servers []Server, edges []Edge) (AppConfig, error) {
 	}
 	return a.config, nil
 }
-func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port int, entryDomain, chainKey, cert, certKey, logLevel, obfsType, obfsPassword, relayTransport, chainMode, cascadeDomainPatterns, cascadeSNIPatterns, cascadeRuleSources string, cascadeRefreshHours int, disableServerPing bool) (AppConfig, error) {
+func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port int, entryDomain, chainKey, cert, certKey, logLevel, obfsType, obfsPassword, relayTransport, chainMode, cascadeDomainPatterns, cascadeSNIPatterns, cascadeRuleSources string, cascadeRefreshHours int, disableServerPing, cascadeWarpEnabled bool) (AppConfig, error) {
 	if err := validateMap(servers, edges); err != nil {
 		return a.GetState(), err
 	}
@@ -110,6 +110,7 @@ func (a *App) SaveRouteDraft(servers []Server, edges []Edge, sni string, port in
 	a.config.CascadeRuleSources = cascadeRuleSources
 	a.config.CascadeRefreshHours = cascadeRefreshHours
 	a.config.DisableServerPing = disableServerPing
+	a.config.CascadeWarpEnabled = cascadeWarpEnabled
 	return a.config, a.saveLocked()
 }
 func (a *App) clearRouteMigrationLayoutsLocked(routeID string) {
