@@ -13,9 +13,13 @@ type Update = {
 export function DesktopSettingsTab({
   installSource,
   onInstallSourceChange,
+  serverVersion,
+  onServerVersionChange,
 }: {
   installSource: "source" | "github";
   onInstallSourceChange: (source: "source" | "github") => Promise<void>;
+  serverVersion: string;
+  onServerVersionChange: (version: string) => Promise<void>;
 }) {
   const [update, setUpdate] = useState<Update | null>(null);
   const [installed, setInstalled] = useState("…");
@@ -23,6 +27,8 @@ export function DesktopSettingsTab({
   const [updating, setUpdating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [message, setMessage] = useState("");
+  const [versions, setVersions] = useState<string[]>([]);
+  const [loadingVersions, setLoadingVersions] = useState(false);
 
   const check = async () => {
     setChecking(true);
@@ -38,6 +44,10 @@ export function DesktopSettingsTab({
   useEffect(() => {
     void AppApi.GetDesktopVersion().then(setInstalled);
     void check();
+    setLoadingVersions(true);
+    void AppApi.GetServerVersions().then(setVersions).catch((error: unknown) => {
+      setMessage(`Не удалось загрузить версии серверного HopLink: ${String(error)}`);
+    }).finally(() => setLoadingVersions(false));
   }, []);
 
   const saveSource = async (source: "source" | "github") => {
@@ -139,13 +149,36 @@ export function DesktopSettingsTab({
             onChange={() => void saveSource("github")}
           />
           <span>
-            <strong>Скачать последний релиз с GitHub</strong>
+            <strong>Скачать релиз с GitHub</strong>
             <small>
               Скачивает готовый Linux-бинарник для архитектуры сервера перед
               применением.
             </small>
           </span>
         </label>
+        {installSource === "github" && (
+          <label className="field desktop-server-version-field">
+            Версия образа HopLink
+            <select
+              value={serverVersion || "latest"}
+              disabled={saving || loadingVersions}
+              onChange={(event) => {
+                setSaving(true);
+                setMessage("");
+                void onServerVersionChange(event.target.value).catch((error) => {
+                  setMessage(`Не удалось сохранить версию: ${String(error)}`);
+                }).finally(() => setSaving(false));
+              }}
+            >
+              <option value="latest">Последняя версия</option>
+              {versions.map((version) => (
+                <option key={version} value={version}>
+                  v{version}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
       </div>
       {message && <p className="desktop-settings-message">{message}</p>}
     </section>

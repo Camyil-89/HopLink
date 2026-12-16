@@ -241,7 +241,7 @@ func (a *App) apply(ctx context.Context) error {
 			} else {
 				a.log("Собираю HopLink для Linux/" + arch + " из исходников…")
 			}
-			p, e := a.serverBinary(ctx, arch, cfg.InstallSource)
+			p, e := a.serverBinary(ctx, arch, cfg.InstallSource, cfg.ServerVersion)
 			if e != nil {
 				return e
 			}

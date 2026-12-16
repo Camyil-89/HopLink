@@ -32,7 +32,7 @@ type remoteLayout struct {
 }
 
 func defaultConfig() AppConfig {
-	return AppConfig{CascadeRuleSources: defaultRuleSource, CascadeRefreshHours: 6, InstallSource: "github", Servers: []Server{}, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, Routes: []Route{}, SNI: "", Port: defaultPort, KnownHosts: map[string]string{}}
+	return AppConfig{CascadeRuleSources: defaultRuleSource, CascadeRefreshHours: 6, InstallSource: "github", ServerVersion: "latest", Servers: []Server{}, MapServers: []Server{}, DeployedServers: []Server{}, Users: []User{}, Edges: []Edge{}, Routes: []Route{}, SNI: "", Port: defaultPort, KnownHosts: map[string]string{}}
 }
 
 func deriveVaultKey(password string, salt []byte) []byte {

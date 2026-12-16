@@ -25,7 +25,7 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources?: string;
 	    cascadeRefreshHours: number;
-	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpEnabled: boolean;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
@@ -164,6 +164,7 @@ export namespace desktop {
 	}
 	export class AppConfig {
 	    installSource?: string;
+	    serverVersion?: string;
 	    servers: Server[];
 	    mapServers: Server[];
 	    deployedServers?: Server[];
@@ -187,7 +188,7 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources: string;
 	    cascadeRefreshHours: number;
-	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpEnabled: boolean;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
@@ -205,6 +206,7 @@ export namespace desktop {
 	    constructor(source: any = {}) {
 	        if ('string' === typeof source) source = JSON.parse(source);
 	        this.installSource = source["installSource"];
+	        this.serverVersion = source["serverVersion"];
 	        this.servers = this.convertValues(source["servers"], Server);
 	        this.mapServers = this.convertValues(source["mapServers"], Server);
 	        this.deployedServers = this.convertValues(source["deployedServers"], Server);

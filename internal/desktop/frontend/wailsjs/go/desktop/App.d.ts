@@ -28,6 +28,8 @@ export function GetRouteJournal(arg1:string,arg2:string,arg3:string,arg4:string)
 
 export function GetRouteTrafficStats(arg1:string):Promise<Array<desktop.RouteHopStats>>;
 
+export function GetServerVersions():Promise<Array<string>>;
+
 export function GetState():Promise<desktop.AppConfig>;
 
 export function GetUserLinkVariants(arg1:string):Promise<Record<string, string>>;
@@ -57,6 +59,8 @@ export function SaveUsers(arg1:Array<desktop.User>):Promise<desktop.AppConfig>;
 export function SelectRoute(arg1:string):Promise<desktop.AppConfig>;
 
 export function SetInstallSource(arg1:string):Promise<void>;
+
+export function SetServerVersion(arg1:string):Promise<void>;
 
 export function SetVaultPassword(arg1:string):Promise<void>;
 

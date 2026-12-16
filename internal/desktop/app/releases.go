@@ -14,6 +14,7 @@ import (
 	"path/filepath"
 	"regexp"
 	"runtime"
+	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -126,6 +127,50 @@ func latestComponent(releases []githubRelease, component string) (githubRelease,
 	return selected, version, nil
 }
 
+func componentVersions(releases []githubRelease, component string) []string {
+	versions := make([]string, 0)
+	for _, item := range releases {
+		if item.Draft || item.Prerelease || !strings.HasPrefix(item.Tag, component+"-v") {
+			continue
+		}
+		version := strings.TrimPrefix(item.Tag, component+"-v")
+		if _, ok := parseVersion(version); ok {
+			versions = append(versions, version)
+		}
+	}
+	sort.Slice(versions, func(i, j int) bool { return newerVersion(versions[i], versions[j]) })
+	return versions
+}
+
+func (a *App) GetServerVersions() ([]string, error) {
+	releases, err := fetchReleases(a.ctx)
+	if err != nil {
+		return nil, err
+	}
+	versions := componentVersions(releases, "hoplink")
+	if len(versions) == 0 {
+		return nil, fmt.Errorf("релизы HopLink не найдены")
+	}
+	return versions, nil
+}
+
+func (a *App) SetServerVersion(version string) error {
+	if version != "latest" {
+		if _, ok := parseVersion(version); !ok {
+			return fmt.Errorf("неверный формат версии")
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	previous := a.config.ServerVersion
+	a.config.ServerVersion = version
+	if err := a.saveLocked(); err != nil {
+		a.config.ServerVersion = previous
+		return err
+	}
+	return nil
+}
+
 func findAsset(release githubRelease, name string) (releaseAsset, error) {
 	for _, asset := range release.Assets {
 		if asset.Name == name {
@@ -182,7 +227,7 @@ func (a *App) SetInstallSource(source string) error {
 	return nil
 }
 
-func (a *App) downloadServerBinary(ctx context.Context, arch string) (string, error) {
+func (a *App) downloadServerBinary(ctx context.Context, arch, requestedVersion string) (string, error) {
 	if arch != "amd64" && arch != "arm64" {
 		return "", fmt.Errorf("неподдерживаемая архитектура Linux: %s", arch)
 	}
@@ -190,7 +235,22 @@ func (a *App) downloadServerBinary(ctx context.Context, arch string) (string, er
 	if err != nil {
 		return "", err
 	}
-	release, version, err := latestComponent(releases, "hoplink")
+	var release githubRelease
+	var version string
+	if requestedVersion == "" || requestedVersion == "latest" {
+		release, version, err = latestComponent(releases, "hoplink")
+	} else {
+		version = requestedVersion
+		for _, candidate := range releases {
+			if !candidate.Draft && !candidate.Prerelease && candidate.Tag == "hoplink-v"+version {
+				release = candidate
+				break
+			}
+		}
+		if release.Tag == "" {
+			err = fmt.Errorf("релиз HopLink v%s не найден", version)
+		}
+	}
 	if err != nil {
 		return "", err
 	}

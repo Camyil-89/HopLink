@@ -146,8 +146,27 @@ func warpReserved(clientID string) ([]int, error) {
 	return []int{int(decoded[0]), int(decoded[1]), int(decoded[2])}, nil
 }
 
+// WARP identifies a device by its WireGuard key. Sharing any part of that
+// identity between routes can make their tunnels compete for the same peer.
+func hasIndependentWarpCredentials(cfg AppConfig) bool {
+	if cfg.ActiveRouteID == "" || cfg.CascadeWarpDeviceID == "" || cfg.CascadeWarpToken == "" || cfg.CascadeWarpPrivateKey == "" {
+		return false
+	}
+	found := false
+	for _, route := range cfg.Routes {
+		if route.ID == cfg.ActiveRouteID {
+			found = true
+			continue
+		}
+		if route.CascadeWarpDeviceID == cfg.CascadeWarpDeviceID || route.CascadeWarpToken == cfg.CascadeWarpToken || route.CascadeWarpPrivateKey == cfg.CascadeWarpPrivateKey {
+			return false
+		}
+	}
+	return found
+}
+
 func (a *App) ensureWarpCredentials(ctx context.Context, cfg AppConfig) (AppConfig, error) {
-	if cfg.CascadeWarpDeviceID != "" && cfg.CascadeWarpToken != "" && cfg.CascadeWarpPrivateKey != "" {
+	if hasIndependentWarpCredentials(cfg) {
 		return cfg, nil
 	}
 	credentials, err := createWarpCredentials(ctx)
@@ -214,6 +233,13 @@ func buildWarpXrayConfig(ctx context.Context, cfg AppConfig, next string) ([]byt
 	if err != nil {
 		return nil, 0, "", err
 	}
+	return marshalWarpXrayConfig(cfg, next, warp)
+}
+
+func marshalWarpXrayConfig(cfg AppConfig, next string, warp warpAccountConfig) ([]byte, int, string, error) {
+	if len(warp.Peers) == 0 {
+		return nil, 0, "", fmt.Errorf("Cloudflare не вернул WARP peer")
+	}
 	peerEndpoint, err := warpPeerEndpoint(warp.Peers[0].Endpoint.V4, warp.Peers[0].Endpoint.Ports)
 	if err != nil {
 		return nil, 0, "", err
@@ -245,15 +271,15 @@ func buildWarpXrayConfig(ctx context.Context, cfg AppConfig, next string) ([]byt
 		"outbounds": []any{map[string]any{
 			"tag": "hoplink-warp", "protocol": "wireguard",
 			"settings": map[string]any{
-				"secretKey":   credentials.PrivateKey,
+				"secretKey":   cfg.CascadeWarpPrivateKey,
 				"address":     addresses,
 				"noKernelTun": true,
+				"reserved":    reserved,
 				"peers": []any{map[string]any{
 					"publicKey":  warp.Peers[0].PublicKey,
 					"endpoint":   peerEndpoint,
 					"allowedIPs": []string{"0.0.0.0/0"},
 					"keepAlive":  25,
-					"reserved":   reserved,
 				}},
 			},
 		}},

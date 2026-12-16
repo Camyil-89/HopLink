@@ -866,6 +866,10 @@
   margin-top: 5px;
   line-height: 1.45;
 }
+.desktop-settings-card .desktop-server-version-field {
+  margin-top: 4px;
+  margin-bottom: 0;
+}
 .desktop-settings-message {
   font-size: 11px;
   color: #6572df;

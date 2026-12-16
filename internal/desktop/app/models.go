@@ -43,6 +43,7 @@ type Edge struct {
 }
 type AppConfig struct {
 	InstallSource           string            `json:"installSource,omitempty"`
+	ServerVersion           string            `json:"serverVersion,omitempty"`
 	Servers                 []Server          `json:"servers"`
 	MapServers              []Server          `json:"mapServers"`
 	DeployedServers         []Server          `json:"deployedServers,omitempty"`
@@ -66,7 +67,7 @@ type AppConfig struct {
 	CascadeSNIPatterns      string            `json:"cascadeSNIPatterns,omitempty"`
 	CascadeRuleSources      string            `json:"cascadeRuleSources"`
 	CascadeRefreshHours     int               `json:"cascadeRefreshHours"`
-	CascadeWarpEnabled      bool              `json:"cascadeWarpEnabled,omitempty"`
+	CascadeWarpEnabled      bool              `json:"cascadeWarpEnabled"`
 	CascadeWarpDeviceID     string            `json:"cascadeWarpDeviceId,omitempty"`
 	CascadeWarpToken        string            `json:"cascadeWarpToken,omitempty"`
 	CascadeWarpPrivateKey   string            `json:"cascadeWarpPrivateKey,omitempty"`
@@ -102,7 +103,7 @@ type Route struct {
 	CascadeSNIPatterns      string   `json:"cascadeSNIPatterns,omitempty"`
 	CascadeRuleSources      *string  `json:"cascadeRuleSources,omitempty"`
 	CascadeRefreshHours     int      `json:"cascadeRefreshHours"`
-	CascadeWarpEnabled      bool     `json:"cascadeWarpEnabled,omitempty"`
+	CascadeWarpEnabled      bool     `json:"cascadeWarpEnabled"`
 	CascadeWarpDeviceID     string   `json:"cascadeWarpDeviceId,omitempty"`
 	CascadeWarpToken        string   `json:"cascadeWarpToken,omitempty"`
 	CascadeWarpPrivateKey   string   `json:"cascadeWarpPrivateKey,omitempty"`

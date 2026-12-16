@@ -228,6 +228,11 @@ export function AppMain({ app }: Props) {
                 installSource: source,
               }));
             }}
+            serverVersion={app.state.serverVersion || "latest"}
+            onServerVersionChange={async (version) => {
+              await api().SetServerVersion(version);
+              app.setState((current) => ({ ...current, serverVersion: version }));
+            }}
           />
         )}
         {app.page === "remove" && app.routeChosen && (
