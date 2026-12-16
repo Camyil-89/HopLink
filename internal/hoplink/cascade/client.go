@@ -35,7 +35,7 @@ func (f obfsConnFactory) New(remote net.Addr) (net.PacketConn, error) {
 			_ = pc.Close()
 			return nil, fmt.Errorf("resolve local WARP proxy %s: %w", f.warpProxy, resolveErr)
 		}
-		pc = &warpProxyPacketConn{UDPConn: udpConn, proxy: proxyAddr, remote: remote}
+		pc = &warpProxyPacketConn{PacketConn: udpConn, proxy: proxyAddr, remote: remote}
 	}
 	if f.mode == "" {
 		return pc, nil
@@ -47,17 +47,19 @@ func (f obfsConnFactory) New(remote net.Addr) (net.PacketConn, error) {
 // inbound. Xray routes that fixed UDP destination through its WARP WireGuard
 // outbound. The caller continues to see the original cascade-next address.
 type warpProxyPacketConn struct {
-	*net.UDPConn
+	// Expose only PacketConn: promoting UDPConn's OOB methods lets QUIC
+	// bypass WriteTo/ReadFrom and send directly to the original destination.
+	net.PacketConn
 	proxy  *net.UDPAddr
 	remote net.Addr
 }
 
 func (c *warpProxyPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
-	return c.UDPConn.WriteToUDP(p, c.proxy)
+	return c.PacketConn.WriteTo(p, c.proxy)
 }
 
 func (c *warpProxyPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
-	n, _, err := c.UDPConn.ReadFromUDP(p)
+	n, _, err := c.PacketConn.ReadFrom(p)
 	return n, c.remote, err
 }
 

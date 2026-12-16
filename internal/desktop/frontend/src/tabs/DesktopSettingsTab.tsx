@@ -157,8 +157,8 @@ export function DesktopSettingsTab({
           </span>
         </label>
         {installSource === "github" && (
-          <label className="desktop-server-version">
-            <span>Версия образа HopLink</span>
+          <label className="field desktop-server-version-field">
+            Версия образа HopLink
             <select
               value={serverVersion || "latest"}
               disabled={saving || loadingVersions}
@@ -171,7 +171,11 @@ export function DesktopSettingsTab({
               }}
             >
               <option value="latest">Последняя версия</option>
-              {versions.map((version) => <option key={version} value={version}>v{version}</option>)}
+              {versions.map((version) => (
+                <option key={version} value={version}>
+                  v{version}
+                </option>
+              ))}
             </select>
           </label>
         )}

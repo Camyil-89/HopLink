@@ -25,7 +25,7 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources?: string;
 	    cascadeRefreshHours: number;
-	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpEnabled: boolean;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
@@ -188,7 +188,7 @@ export namespace desktop {
 	    cascadeSNIPatterns?: string;
 	    cascadeRuleSources: string;
 	    cascadeRefreshHours: number;
-	    cascadeWarpEnabled?: boolean;
+	    cascadeWarpEnabled: boolean;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
