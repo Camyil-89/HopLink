@@ -31,7 +31,7 @@ func routeNodeArgs(cfg AppConfig, order []Server, index int, installDir string) 
 	if transport == "" {
 		transport = "udp"
 	}
-	args := []string{installDir + "/HopLink", "-hy2-listen", "0.0.0.0:" + strconv.Itoa(cfg.Port), "-log-level", level}
+	args := []string{installDir + "/HopLink", "-hy2-listen", ":" + strconv.Itoa(cfg.Port), "-log-level", level}
 	if index < len(order)-1 {
 		args = append(args, "-mode", "udp-relay")
 		switch transport {
@@ -98,7 +98,7 @@ func cascadeNodeArgs(cfg AppConfig, order []Server, index int, installDir string
 	}
 	args := []string{
 		installDir + "/HopLink",
-		"-hy2-listen", "0.0.0.0:" + strconv.Itoa(cfg.Port),
+		"-hy2-listen", ":" + strconv.Itoa(cfg.Port),
 		"-log-level", level,
 		"-mode", "hy2-cascade",
 		"-key-file", installDir + "/shared.key",
@@ -131,7 +131,7 @@ func cascadeNodeArgs(cfg AppConfig, order []Server, index int, installDir string
 			"-cascade-sni-patterns-file", installDir+"/cascade_sni.txt",
 		)
 		if cfg.CascadeWarpEnabled {
-			if port, err := warpLocalPort(cfg.Port); err == nil {
+			if port, err := configuredWarpLocalPort(cfg); err == nil {
 				args = append(args, "-cascade-warp-proxy", net.JoinHostPort("127.0.0.1", strconv.Itoa(port)))
 			}
 		}

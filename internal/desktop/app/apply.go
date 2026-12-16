@@ -69,16 +69,6 @@ func (a *App) apply(ctx context.Context) error {
 	if e != nil {
 		return e
 	}
-	// Resolve deployment targets once to IPv4 so every inter-node hop uses the
-	// same address family, including when a hostname publishes both A and AAAA.
-	ipv4Order := append([]Server(nil), order...)
-	for i := range ipv4Order {
-		ipv4, resolveErr := resolveServerIPv4(ctx, order[i].Host)
-		if resolveErr != nil {
-			return fmt.Errorf("сервер %s: не удалось определить IPv4-адрес: %w", order[i].Host, resolveErr)
-		}
-		ipv4Order[i].Host = ipv4
-	}
 	chainHosts := make([]string, len(order))
 	for i, server := range order {
 		chainHosts[i] = server.Host
@@ -88,17 +78,8 @@ func (a *App) apply(ctx context.Context) error {
 	for _, s := range order {
 		activeOnMap[s.ID] = true
 	}
-	for _, other := range cfg.Routes {
-		if other.ID == cfg.ActiveRouteID || other.Port != cfg.Port || len(other.DeployedServers) == 0 {
-			continue
-		}
-		for _, activeServer := range order {
-			for _, otherServer := range other.DeployedServers {
-				if strings.EqualFold(activeServer.Host, otherServer.Host) && activeServer.SSHPort == otherServer.SSHPort {
-					return fmt.Errorf("сервер %s уже использует UDP-порт %d в маршруте «%s»; задайте другому маршруту отдельный порт", activeServer.Host, cfg.Port, other.Name)
-				}
-			}
-		}
+	if err := validateSharedRoutePorts(cfg, order); err != nil {
+		return err
 	}
 	if len(order) == 0 {
 		for _, old := range cfg.DeployedServers {
@@ -207,7 +188,11 @@ func (a *App) apply(ctx context.Context) error {
 		if e != nil {
 			return e
 		}
-		next := net.JoinHostPort(ipv4Order[1].Host, fmt.Sprint(cfg.Port))
+		nextIPv4, resolveErr := resolveServerIPv4(ctx, order[1].Host)
+		if resolveErr != nil {
+			return fmt.Errorf("WARP: IPv4 следующего узла: %w", resolveErr)
+		}
+		next := net.JoinHostPort(nextIPv4, fmt.Sprint(cfg.Port))
 		var warpEndpoint string
 		warpProfile, _, warpEndpoint, e = buildWarpXrayConfig(ctx, cfg, next)
 		if e != nil {
@@ -331,8 +316,7 @@ func (a *App) apply(ctx context.Context) error {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
-		_, e = runServerContext(ctx, c, order[i], "systemctl stop "+unitName+" 2>/dev/null || true", nil)
-		ignoredStopStatus := false
+		_, e = runServerContext(ctx, c, order[i], remote.StopRouteCommand(unitName, warpUnitName(unitName)), nil)
 		if e != nil {
 			if ctx.Err() != nil {
 				return ctx.Err()
@@ -340,8 +324,7 @@ func (a *App) apply(ctx context.Context) error {
 			var missingStatus *ssh.ExitMissingError
 			var exitStatus *ssh.ExitError
 			if errors.As(e, &exitStatus) {
-				ignoredStopStatus = true
-				a.log("Stop returned a remote exit status; continuing like deploy_chain.py check=False: " + order[i].Host)
+				return fmt.Errorf("не удалось остановить службы маршрута на %s: %w", order[i].Host, e)
 			} else if errors.Is(e, io.EOF) || errors.As(e, &missingStatus) {
 				a.log("\u041f\u043e\u0441\u043b\u0435 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438 HopLink SSH \u043e\u0442\u043a\u043b\u044e\u0447\u0438\u043b\u0441\u044f; \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u0430\u0432\u043b\u0438\u0432\u0430\u044e \u0441\u043e\u0435\u0434\u0438\u043d\u0435\u043d\u0438\u0435: " + order[i].Host)
 				_ = c.Close()
@@ -350,15 +333,14 @@ func (a *App) apply(ctx context.Context) error {
 					return fmt.Errorf("\u041d\u0435 \u0443\u0434\u0430\u043b\u043e\u0441\u044c \u0432\u043e\u0441\u0441\u0442\u0430\u043d\u043e\u0432\u0438\u0442\u044c SSH \u043f\u043e\u0441\u043b\u0435 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043a\u0438 HopLink \u043d\u0430 %s: %w", order[i].Host, reconnectErr)
 				}
 				clients[i] = next
+				if _, stopErr := runServerContext(ctx, next, order[i], remote.StopRouteCommand(unitName, warpUnitName(unitName)), nil); stopErr != nil {
+					return fmt.Errorf("повторная остановка служб на %s: %w", order[i].Host, stopErr)
+				}
 			} else {
 				return fmt.Errorf("stop %s: %w", order[i].Host, e)
 			}
 		}
-		if ignoredStopStatus {
-			a.log("\u041f\u0440\u043e\u0434\u043e\u043b\u0436\u0430\u044e \u043f\u043e\u0434\u0433\u043e\u0442\u043e\u0432\u043a\u0443 \u0441\u0435\u0440\u0432\u0435\u0440\u0430: " + order[i].Host)
-		} else {
-			a.log("\u0421\u043b\u0443\u0436\u0431\u0430 \u043e\u0441\u0442\u0430\u043d\u043e\u0432\u043b\u0435\u043d\u0430: " + order[i].Host)
-		}
+		a.log("Службы маршрута остановлены: " + order[i].Host)
 	}
 	for i, s := range order {
 		if err := ctx.Err(); err != nil {
@@ -408,7 +390,7 @@ func (a *App) apply(ctx context.Context) error {
 				return e
 			}
 		}
-		args := routeNodeArgs(cfg, ipv4Order, i, installDir)
+		args := routeNodeArgs(cfg, order, i, installDir)
 		q := make([]string, len(args))
 		for j, x := range args {
 			q[j] = remote.ShellQuote(x)
@@ -417,7 +399,7 @@ func (a *App) apply(ctx context.Context) error {
 		if cascade && i == 0 && cfg.CascadeWarpEnabled {
 			unitDependencies = " " + warpUnitName(unitName)
 		}
-		unit := "[Unit]\nDescription=HopLink Hysteria2 relay\nAfter=network-online.target" + unitDependencies + "\nWants=network-online.target" + unitDependencies + "\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + strings.Join(q, " ") + "\nRestart=on-failure\nRestartSec=3\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
+		unit := "[Unit]\nDescription=HopLink Hysteria2 relay\nAfter=network-online.target" + unitDependencies + "\nWants=network-online.target" + unitDependencies + "\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + strings.Join(q, " ") + "\nRestart=on-failure\nRestartSec=3\nTimeoutStopSec=5s\nKillMode=control-group\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
 		uploadUsers := (cascade && i == 0) || (!cascade && i == last)
 		uploadCerts := cascade || i == last
 		if uploadUsers {
@@ -456,7 +438,7 @@ func (a *App) apply(ctx context.Context) error {
 			}
 		}
 		warpUnit := warpUnitName(unitName)
-		install := "set -eu; systemctl stop " + unitName + " 2>/dev/null || true; systemctl stop " + warpUnit + " 2>/dev/null || true; install -d -m 700 " + remote.ShellQuote(installDir) + "; install -m 755 " + remote.ShellQuote(stage+"/HopLink") + " " + remote.ShellQuote(installDir+"/HopLink") + "; install -m 644 " + remote.ShellQuote(stage+"/"+unitName) + " /etc/systemd/system/" + unitName + "; "
+		install := "set -eu; install -d -m 700 " + remote.ShellQuote(installDir) + "; install -m 755 " + remote.ShellQuote(stage+"/HopLink") + " " + remote.ShellQuote(installDir+"/HopLink") + "; install -m 644 " + remote.ShellQuote(stage+"/"+unitName) + " /etc/systemd/system/" + unitName + "; "
 		if cascade && cfg.CascadeWarpEnabled && i == 0 {
 			install += "install -m 755 " + remote.ShellQuote(stage+"/xray") + " " + remote.ShellQuote(installDir+"/xray") + "; install -m 600 " + remote.ShellQuote(stage+"/warp_xray.json") + " " + remote.ShellQuote(installDir+"/warp_xray.json") + "; install -m 644 " + remote.ShellQuote(stage+"/"+warpUnit) + " /etc/systemd/system/" + warpUnit + "; "
 		} else {

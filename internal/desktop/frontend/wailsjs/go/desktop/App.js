@@ -74,6 +74,10 @@ export function InstallDesktopUpdate() {
   return window['go']['desktop']['App']['InstallDesktopUpdate']();
 }
 
+export function RegenerateWarpToken() {
+  return window['go']['desktop']['App']['RegenerateWarpToken']();
+}
+
 export function RemoveHoplink(arg1) {
   return window['go']['desktop']['App']['RemoveHoplink'](arg1);
 }

@@ -244,6 +244,40 @@ func TestTwoNodeDirections(t *testing.T) {
 	}
 }
 
+func TestTwoRoutesOnSameHost(t *testing.T) {
+	first, firstTarget := twoNodeClient(t)
+	second, secondTarget := twoNodeClient(t)
+	for round := 0; round < 2; round++ {
+		var wg sync.WaitGroup
+		errs := make(chan error, 2)
+		for i, client := range []hyclient.Client{first, second} {
+			target := []string{firstTarget, secondTarget}[i]
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				conn, err := client.TCP(target)
+				if err != nil {
+					errs <- err
+					return
+				}
+				defer conn.Close()
+				conn.SetDeadline(time.Now().Add(15 * time.Second))
+				for _, direction := range []string{"upload", "download"} {
+					if err := twoNodeTransfer(conn, direction); err != nil {
+						errs <- err
+						return
+					}
+				}
+			}()
+		}
+		wg.Wait()
+		close(errs)
+		for err := range errs {
+			t.Fatal(err)
+		}
+	}
+}
+
 func TestTwoNodeUDPSessions(t *testing.T) {
 	client, _ := twoNodeClient(t)
 	echo, err := net.ListenPacket("udp", "127.0.0.1:0")

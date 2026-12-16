@@ -540,6 +540,15 @@ export function useHoplinkApp() {
       await handleAppError(e);
     }
   };
+  const regenerateWarpToken = async () => {
+    try {
+      await persistRouteDraft();
+      await api().RegenerateWarpToken();
+      setNotice("Новый профиль Cloudflare создан для маршрута. Нажмите «Применить» для обновления сервера.");
+    } catch (error: any) {
+      await handleAppError(error);
+    }
+  };
   const withUnsavedGuard = (action: () => void) => {
     if (routeDirty) {
       setPendingNavigation(() => action);
@@ -1016,6 +1025,7 @@ export function useHoplinkApp() {
   const onNodeClick = (_: unknown, node: FlowNode) => setActiveNode(node.id);
   return {
     state,
+    regenerateWarpToken,
     setState,
     nodes,
     setNodes,

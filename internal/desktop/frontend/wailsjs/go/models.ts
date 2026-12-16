@@ -26,6 +26,7 @@ export namespace desktop {
 	    cascadeRuleSources?: string;
 	    cascadeRefreshHours: number;
 	    cascadeWarpEnabled: boolean;
+	    cascadeWarpLocalPort?: number;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
@@ -66,6 +67,7 @@ export namespace desktop {
 	        this.cascadeRuleSources = source["cascadeRuleSources"];
 	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.cascadeWarpEnabled = source["cascadeWarpEnabled"];
+	        this.cascadeWarpLocalPort = source["cascadeWarpLocalPort"];
 	        this.cascadeWarpDeviceId = source["cascadeWarpDeviceId"];
 	        this.cascadeWarpToken = source["cascadeWarpToken"];
 	        this.cascadeWarpPrivateKey = source["cascadeWarpPrivateKey"];
@@ -189,6 +191,7 @@ export namespace desktop {
 	    cascadeRuleSources: string;
 	    cascadeRefreshHours: number;
 	    cascadeWarpEnabled: boolean;
+	    cascadeWarpLocalPort?: number;
 	    cascadeWarpDeviceId?: string;
 	    cascadeWarpToken?: string;
 	    cascadeWarpPrivateKey?: string;
@@ -231,6 +234,7 @@ export namespace desktop {
 	        this.cascadeRuleSources = source["cascadeRuleSources"];
 	        this.cascadeRefreshHours = source["cascadeRefreshHours"];
 	        this.cascadeWarpEnabled = source["cascadeWarpEnabled"];
+	        this.cascadeWarpLocalPort = source["cascadeWarpLocalPort"];
 	        this.cascadeWarpDeviceId = source["cascadeWarpDeviceId"];
 	        this.cascadeWarpToken = source["cascadeWarpToken"];
 	        this.cascadeWarpPrivateKey = source["cascadeWarpPrivateKey"];

@@ -74,7 +74,7 @@ func TestRouteNodeArgsOnlyExitTerminatesTLS(t *testing.T) {
 	order := []Server{{Host: "entry.example"}, {Host: "middle.example"}, {Host: "exit.example"}}
 	for i := 0; i < 2; i++ {
 		args := routeNodeArgs(cfg, order, i, "/opt/route")
-		want := []string{"/opt/route/HopLink", "-hy2-listen", "0.0.0.0:22033", "-log-level", "warn", "-mode", "udp-relay", "-f", order[i+1].Host + ":22033", "-stats-file", "stats.json"}
+		want := []string{"/opt/route/HopLink", "-hy2-listen", ":22033", "-log-level", "warn", "-mode", "udp-relay", "-f", order[i+1].Host + ":22033", "-stats-file", "stats.json"}
 		if !reflect.DeepEqual(args, want) {
 			t.Fatalf("relay args: %v, want %v", args, want)
 		}

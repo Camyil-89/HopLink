@@ -22,7 +22,7 @@ func warpUnitName(routeUnit string) string {
 }
 
 func warpSystemdUnit(installDir, configPath string) string {
-	return "[Unit]\nDescription=HopLink route WARP transport\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + installDir + "/xray run -config " + configPath + "\nRestart=on-failure\nRestartSec=3\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
+	return "[Unit]\nDescription=HopLink route WARP transport\nAfter=network-online.target\nWants=network-online.target\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + installDir + "/xray run -config " + configPath + "\nRestart=on-failure\nRestartSec=3\nTimeoutStopSec=5s\nKillMode=control-group\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
 }
 
 func (a *App) downloadXrayBinary(ctx context.Context, arch string) (string, error) {

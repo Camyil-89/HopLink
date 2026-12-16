@@ -164,6 +164,7 @@ export function AppMain({ app }: Props) {
               }
               onToggleSecrets={() => app.setShowSecrets((value) => !value)}
               onGetJournal={() => app.setJournalOpen(true)}
+              onRegenerateWarpToken={app.regenerateWarpToken}
             />
           )}
         {app.page === "routes" &&

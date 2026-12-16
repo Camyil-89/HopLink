@@ -68,6 +68,7 @@ type AppConfig struct {
 	CascadeRuleSources      string            `json:"cascadeRuleSources"`
 	CascadeRefreshHours     int               `json:"cascadeRefreshHours"`
 	CascadeWarpEnabled      bool              `json:"cascadeWarpEnabled"`
+	CascadeWarpLocalPort    int               `json:"cascadeWarpLocalPort,omitempty"`
 	CascadeWarpDeviceID     string            `json:"cascadeWarpDeviceId,omitempty"`
 	CascadeWarpToken        string            `json:"cascadeWarpToken,omitempty"`
 	CascadeWarpPrivateKey   string            `json:"cascadeWarpPrivateKey,omitempty"`
@@ -104,6 +105,7 @@ type Route struct {
 	CascadeRuleSources      *string  `json:"cascadeRuleSources,omitempty"`
 	CascadeRefreshHours     int      `json:"cascadeRefreshHours"`
 	CascadeWarpEnabled      bool     `json:"cascadeWarpEnabled"`
+	CascadeWarpLocalPort    int      `json:"cascadeWarpLocalPort,omitempty"`
 	CascadeWarpDeviceID     string   `json:"cascadeWarpDeviceId,omitempty"`
 	CascadeWarpToken        string   `json:"cascadeWarpToken,omitempty"`
 	CascadeWarpPrivateKey   string   `json:"cascadeWarpPrivateKey,omitempty"`

@@ -1,34 +1,47 @@
 package desktop
 
 import (
+	"context"
 	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
 	"path/filepath"
 	"reflect"
 	"strings"
 	"testing"
 )
 
-func TestWarpCredentialsMustBelongToOneRoute(t *testing.T) {
-	cfg := AppConfig{ActiveRouteID: "first", CascadeWarpDeviceID: "device-a", CascadeWarpToken: "token-a", CascadeWarpPrivateKey: "key-a", Routes: []Route{{ID: "first"}, {ID: "second", CascadeWarpDeviceID: "device-b", CascadeWarpToken: "token-b", CascadeWarpPrivateKey: "key-b"}}}
-	if !hasIndependentWarpCredentials(cfg) {
-		t.Fatal("independent route profile rejected")
+type warpRegistrationTransport struct{ calls int }
+
+func (tr *warpRegistrationTransport) RoundTrip(req *http.Request) (*http.Response, error) {
+	if req.Method != http.MethodPost || req.URL.Path != "/v0a4005/reg" {
+		return nil, fmt.Errorf("unexpected WARP request")
 	}
-	for _, field := range []string{"device", "token", "key"} {
-		t.Run(field, func(t *testing.T) {
-			copyCfg := cfg
-			copyCfg.Routes = append([]Route(nil), cfg.Routes...)
-			switch field {
-			case "device":
-				copyCfg.Routes[1].CascadeWarpDeviceID = cfg.CascadeWarpDeviceID
-			case "token":
-				copyCfg.Routes[1].CascadeWarpToken = cfg.CascadeWarpToken
-			case "key":
-				copyCfg.Routes[1].CascadeWarpPrivateKey = cfg.CascadeWarpPrivateKey
-			}
-			if hasIndependentWarpCredentials(copyCfg) {
-				t.Fatal("shared WARP profile was reused")
-			}
-		})
+	tr.calls++
+	body := fmt.Sprintf(`{"id":"device-%d","token":"token-%d"}`, tr.calls, tr.calls)
+	return &http.Response{StatusCode: 200, Body: io.NopCloser(strings.NewReader(body)), Header: make(http.Header)}, nil
+}
+
+func TestEveryWarpApplyRegistersNewCredentials(t *testing.T) {
+	previous := releaseClient
+	tr := &warpRegistrationTransport{}
+	releaseClient = &http.Client{Transport: tr}
+	t.Cleanup(func() { releaseClient = previous })
+	a := &App{config: AppConfig{ActiveRouteID: "first", Routes: []Route{{ID: "first"}, {ID: "second", CascadeWarpToken: "other-token"}}}, vaultKey: make([]byte, 32), vaultSalt: []byte("0123456789abcdef"), configPath: filepath.Join(t.TempDir(), "settings.json")}
+	first, err := a.ensureWarpCredentials(context.Background(), a.config)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second, err := a.ensureWarpCredentials(context.Background(), first)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tr.calls != 2 || first.CascadeWarpToken == second.CascadeWarpToken || first.CascadeWarpDeviceID == second.CascadeWarpDeviceID || first.CascadeWarpPrivateKey == second.CascadeWarpPrivateKey {
+		t.Fatal("repeated application reused WARP identity")
+	}
+	if second.Routes[1].CascadeWarpToken != "other-token" {
+		t.Fatal("another route was modified")
 	}
 }
 
@@ -42,9 +55,6 @@ func TestRouteSwitchAndCreationKeepWarpProfilesSeparate(t *testing.T) {
 		cfg, err := a.SelectRoute(id)
 		if err != nil {
 			t.Fatal(err)
-		}
-		if !hasIndependentWarpCredentials(cfg) {
-			t.Fatal("route lost its independent profile")
 		}
 		want := "token-a"
 		if id == "second" {
