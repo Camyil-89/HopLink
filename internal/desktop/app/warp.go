@@ -146,29 +146,8 @@ func warpReserved(clientID string) ([]int, error) {
 	return []int{int(decoded[0]), int(decoded[1]), int(decoded[2])}, nil
 }
 
-// WARP identifies a device by its WireGuard key. Sharing any part of that
-// identity between routes can make their tunnels compete for the same peer.
-func hasIndependentWarpCredentials(cfg AppConfig) bool {
-	if cfg.ActiveRouteID == "" || cfg.CascadeWarpDeviceID == "" || cfg.CascadeWarpToken == "" || cfg.CascadeWarpPrivateKey == "" {
-		return false
-	}
-	found := false
-	for _, route := range cfg.Routes {
-		if route.ID == cfg.ActiveRouteID {
-			found = true
-			continue
-		}
-		if route.CascadeWarpDeviceID == cfg.CascadeWarpDeviceID || route.CascadeWarpToken == cfg.CascadeWarpToken || route.CascadeWarpPrivateKey == cfg.CascadeWarpPrivateKey {
-			return false
-		}
-	}
-	return found
-}
-
 func (a *App) ensureWarpCredentials(ctx context.Context, cfg AppConfig) (AppConfig, error) {
-	if hasIndependentWarpCredentials(cfg) {
-		return cfg, nil
-	}
+	// Each application gets a fresh Cloudflare device and WireGuard key pair.
 	credentials, err := createWarpCredentials(ctx)
 	if err != nil {
 		return cfg, fmt.Errorf("регистрация WARP: %w", err)
@@ -181,10 +160,39 @@ func (a *App) ensureWarpCredentials(ctx context.Context, cfg AppConfig) (AppConf
 	a.config.CascadeWarpDeviceID = credentials.DeviceID
 	a.config.CascadeWarpToken = credentials.Token
 	a.config.CascadeWarpPrivateKey = credentials.PrivateKey
+	a.config.CascadeWarpLocalPort = allocateWarpLocalPort(cfg)
+	if a.config.CascadeWarpLocalPort == 0 {
+		return cfg, fmt.Errorf("нет свободного локального UDP-порта для WARP")
+	}
 	if err := a.saveLocked(); err != nil {
 		return cfg, fmt.Errorf("сохранение профиля WARP в зашифрованных настройках: %w", err)
 	}
 	return a.config, nil
+}
+
+// RegenerateWarpToken prepares fresh credentials for the selected route.
+// Remote services are updated only by Apply.
+func (a *App) RegenerateWarpToken() (AppConfig, error) {
+	a.mu.Lock()
+	if a.applyCancel != nil {
+		a.mu.Unlock()
+		return AppConfig{}, fmt.Errorf("дождитесь завершения применения настроек")
+	}
+	if a.vaultLocked || a.config.ActiveRouteID == "" {
+		a.mu.Unlock()
+		return AppConfig{}, fmt.Errorf("сначала откройте настройки и выберите маршрут")
+	}
+	ctx, cancel := context.WithCancel(a.ctx)
+	a.applyCancel = cancel
+	cfg := a.config
+	a.mu.Unlock()
+	defer func() {
+		cancel()
+		a.mu.Lock()
+		a.applyCancel = nil
+		a.mu.Unlock()
+	}()
+	return a.ensureWarpCredentials(ctx, cfg)
 }
 
 func warpLocalPort(port int) (int, error) {
@@ -196,6 +204,37 @@ func warpLocalPort(port int) (int, error) {
 		return 0, fmt.Errorf("для WARP не удалось выделить локальный UDP-порт")
 	}
 	return localPort, nil
+}
+
+func allocateWarpLocalPort(cfg AppConfig) int {
+	used := map[int]bool{cfg.Port: true}
+	for _, route := range cfg.Routes {
+		used[route.Port] = true
+		if route.ID == cfg.ActiveRouteID {
+			continue
+		}
+		port := route.CascadeWarpLocalPort
+		if port == 0 && route.CascadeWarpEnabled {
+			port, _ = warpLocalPort(route.Port)
+		}
+		used[port] = true
+	}
+	if cfg.CascadeWarpLocalPort > 0 && cfg.CascadeWarpLocalPort <= 65535 && !used[cfg.CascadeWarpLocalPort] {
+		return cfg.CascadeWarpLocalPort
+	}
+	for port := 40000; port <= 65535; port++ {
+		if !used[port] {
+			return port
+		}
+	}
+	return 0
+}
+
+func configuredWarpLocalPort(cfg AppConfig) (int, error) {
+	if cfg.CascadeWarpLocalPort > 0 && cfg.CascadeWarpLocalPort <= 65535 {
+		return cfg.CascadeWarpLocalPort, nil
+	}
+	return warpLocalPort(cfg.Port)
 }
 
 func warpPeerEndpoint(endpoint string, ports []int) (string, error) {
@@ -256,7 +295,7 @@ func marshalWarpXrayConfig(cfg AppConfig, next string, warp warpAccountConfig) (
 	if err != nil || nextPort < 1 || nextPort > 65535 {
 		return nil, 0, "", fmt.Errorf("неверный порт следующего узла для WARP")
 	}
-	localPort, err := warpLocalPort(cfg.Port)
+	localPort, err := configuredWarpLocalPort(cfg)
 	if err != nil {
 		return nil, 0, "", err
 	}

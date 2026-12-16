@@ -318,6 +318,7 @@ func (a *App) storeActiveRouteLocked() {
 		route.CascadeRuleSources = &sources
 		route.CascadeRefreshHours = a.config.CascadeRefreshHours
 		route.CascadeWarpEnabled = a.config.CascadeWarpEnabled
+		route.CascadeWarpLocalPort = a.config.CascadeWarpLocalPort
 		route.CascadeWarpDeviceID = a.config.CascadeWarpDeviceID
 		route.CascadeWarpToken = a.config.CascadeWarpToken
 		route.CascadeWarpPrivateKey = a.config.CascadeWarpPrivateKey
@@ -354,6 +355,7 @@ func (a *App) loadActiveRouteLocked() {
 		}
 		a.config.CascadeRefreshHours = ruleRefreshHours(route.CascadeRefreshHours)
 		a.config.CascadeWarpEnabled = route.CascadeWarpEnabled
+		a.config.CascadeWarpLocalPort = route.CascadeWarpLocalPort
 		a.config.CascadeWarpDeviceID = route.CascadeWarpDeviceID
 		a.config.CascadeWarpToken = route.CascadeWarpToken
 		a.config.CascadeWarpPrivateKey = route.CascadeWarpPrivateKey

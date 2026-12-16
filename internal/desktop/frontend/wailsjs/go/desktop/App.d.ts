@@ -38,6 +38,8 @@ export function GetVaultStatus():Promise<desktop.VaultStatus>;
 
 export function InstallDesktopUpdate():Promise<void>;
 
+export function RegenerateWarpToken():Promise<desktop.AppConfig>;
+
 export function RemoveHoplink(arg1:Array<string>):Promise<desktop.AppConfig>;
 
 export function RemoveRouteService(arg1:string):Promise<desktop.AppConfig>;

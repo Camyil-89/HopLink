@@ -11,6 +11,7 @@ type Props = {
   onChange: (patch: Partial<AppState>) => void;
   onToggleSecrets: () => void;
   onGetJournal: () => void;
+  onRegenerateWarpToken: () => Promise<void>;
 };
 
 function SettingsHelp({ label, children }: { label: string; children: ReactNode }) {
@@ -47,8 +48,10 @@ export function SettingsTab({
   onChange,
   onToggleSecrets,
   onGetJournal,
+  onRegenerateWarpToken,
 }: Props) {
   const chainMode = state.chainMode || "udp-relay";
+  const [regeneratingWarp, setRegeneratingWarp] = useState(false);
 
   return (
     <section className="content-page route-settings">
@@ -221,6 +224,14 @@ export function SettingsTab({
                   </span>
                 </label>
               </div>
+              <button type="button" className="btn btn-secondary" disabled={regeneratingWarp}
+                onClick={async () => {
+                  setRegeneratingWarp(true);
+                  try { await onRegenerateWarpToken(); } finally { setRegeneratingWarp(false); }
+                }}>
+                {regeneratingWarp ? "Регистрация Cloudflare…" : "Пересоздать токен Cloudflare"}
+              </button>
+              <small className="field-hint">При каждом «Применить» с WARP создаётся новый профиль этого маршрута. Кнопка пересоздаёт сохранённый профиль; сервер обновится после «Применить».</small>
             </div>
           )}
           <label className="field">

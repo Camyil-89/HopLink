@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/subtle"
 	"fmt"
+	"io"
 	"net"
 	"os"
 	"os/signal"
@@ -138,18 +139,39 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	log.Infof("[HY2_CASCADE_START] role=%s listen=%s next=%s domain_rules=%d sni_rules=%d obfs=%s advertised_receive_mbps=%d", role, listen, nextAddr, domainPatterns.RuleCount(), sniPatterns.RuleCount(), obfsMode, hysteria.AdvertisedReceiveBytesPerSecond*8/1_000_000)
 	select {
 	case <-ctx.Done():
-		_ = srv.Close()
 	case err = <-serveErr:
-		_ = srv.Close()
-		if err != nil {
-			return fmt.Errorf("Hysteria2 Serve: %w", err)
-		}
 	}
+	closers := []io.Closer{srv}
 	if upstream != nil {
-		_ = upstream.Close()
+		closers = append(closers, upstream)
+	}
+	if !closeCascadeConnections(3*time.Second, closers...) {
+		log.Warnf("[HY2_CASCADE_STOP_TIMEOUT] role=%s; exiting with pending connections", role)
+	}
+	if err != nil {
+		return fmt.Errorf("Hysteria2 Serve: %w", err)
 	}
 	log.Infof("[HY2_CASCADE_STOP] role=%s listen=%s", role, listen)
 	return nil
+}
+
+// A reconnectable upstream may hold its mutex while a handshake is pending.
+// Shutdown must not wait for network timeouts on each member of the pool.
+func closeCascadeConnections(timeout time.Duration, closers ...io.Closer) bool {
+	done := make(chan struct{}, len(closers))
+	for _, closer := range closers {
+		go func() { _ = closer.Close(); done <- struct{}{} }()
+	}
+	timer := time.NewTimer(timeout)
+	defer timer.Stop()
+	for range closers {
+		select {
+		case <-done:
+		case <-timer.C:
+			return false
+		}
+	}
+	return true
 }
 
 func newOpaqueHop(listen, nextAddr, obfsMode string) (*relay.Relay, error) {
