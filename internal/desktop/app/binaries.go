@@ -64,9 +64,9 @@ func (a *App) buildServerBinary(ctx context.Context, arch string) (string, error
 	return out, nil
 }
 
-func (a *App) serverBinary(ctx context.Context, arch, source string) (string, error) {
+func (a *App) serverBinary(ctx context.Context, arch, source, version string) (string, error) {
 	if source == "github" {
-		return a.downloadServerBinary(ctx, arch)
+		return a.downloadServerBinary(ctx, arch, version)
 	}
 	return a.buildServerBinary(ctx, arch)
 }

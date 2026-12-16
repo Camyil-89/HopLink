@@ -43,6 +43,7 @@ type Edge struct {
 }
 type AppConfig struct {
 	InstallSource           string            `json:"installSource,omitempty"`
+	ServerVersion           string            `json:"serverVersion,omitempty"`
 	Servers                 []Server          `json:"servers"`
 	MapServers              []Server          `json:"mapServers"`
 	DeployedServers         []Server          `json:"deployedServers,omitempty"`

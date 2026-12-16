@@ -70,6 +70,7 @@ export type Route = {
 
 export type AppState = {
   installSource?: string;
+  serverVersion?: string;
   servers: Server[];
   mapServers: Server[];
   deployedServers?: Server[];

@@ -54,6 +54,10 @@ export function GetRouteTrafficStats(arg1) {
   return window['go']['desktop']['App']['GetRouteTrafficStats'](arg1);
 }
 
+export function GetServerVersions() {
+  return window['go']['desktop']['App']['GetServerVersions']();
+}
+
 export function GetState() {
   return window['go']['desktop']['App']['GetState']();
 }
@@ -112,6 +116,10 @@ export function SelectRoute(arg1) {
 
 export function SetInstallSource(arg1) {
   return window['go']['desktop']['App']['SetInstallSource'](arg1);
+}
+
+export function SetServerVersion(arg1) {
+  return window['go']['desktop']['App']['SetServerVersion'](arg1);
 }
 
 export function SetVaultPassword(arg1) {
