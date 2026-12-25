@@ -400,6 +400,9 @@ func (a *App) apply(ctx context.Context) error {
 			unitDependencies = " " + warpUnitName(unitName)
 		}
 		unit := "[Unit]\nDescription=HopLink Hysteria2 relay\nAfter=network-online.target" + unitDependencies + "\nWants=network-online.target" + unitDependencies + "\n[Service]\nType=simple\nUser=root\nWorkingDirectory=" + installDir + "\nExecStart=" + strings.Join(q, " ") + "\nRestart=on-failure\nRestartSec=3\nTimeoutStopSec=5s\nKillMode=control-group\nLimitNOFILE=65535\nUMask=0077\n[Install]\nWantedBy=multi-user.target\n"
+		if unitDependencies != "" {
+			unit = strings.Replace(unit, "[Service]\n", "[Service]\nEnvironment=HOPLINK_WARP_UNIT="+warpUnitName(unitName)+"\n", 1)
+		}
 		uploadUsers := (cascade && i == 0) || (!cascade && i == last)
 		uploadCerts := cascade || i == last
 		if uploadUsers {
