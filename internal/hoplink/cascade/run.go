@@ -131,6 +131,15 @@ func Run(listen, role, password, sni, certPath, keyPath, certDir, usersFile, nex
 	}
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
+	if warpProxy != "" && upstream != nil {
+		go monitorWarp(ctx, func() error {
+			client, err := upstreamClient(nextAddr, password, sni, trust, obfsMode, obfsPassword, warpProxy, false)
+			if err == nil {
+				_ = client.Close()
+			}
+			return err
+		})
+	}
 	if router != nil {
 		go router.refreshSources(ctx, domainPatternsFile, sniPatternsFile, time.Duration(refreshHours)*time.Hour)
 	}

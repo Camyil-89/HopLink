@@ -59,7 +59,10 @@ func (c *warpProxyPacketConn) WriteTo(p []byte, _ net.Addr) (int, error) {
 }
 
 func (c *warpProxyPacketConn) ReadFrom(p []byte) (int, net.Addr, error) {
-	n, _, err := c.PacketConn.ReadFrom(p)
+	n, from, err := c.PacketConn.ReadFrom(p)
+	if src, ok := from.(*net.UDPAddr); ok && err == nil && n > 0 && src.Port == c.proxy.Port && src.IP.Equal(c.proxy.IP) {
+		warpReplies.Add(1)
+	}
 	return n, c.remote, err
 }
 
@@ -81,6 +84,10 @@ func loadCertPin(path string) (pin []byte, serverName string, err error) {
 }
 
 func newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy string) (hyclient.Client, error) {
+	return upstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy, true)
+}
+
+func upstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPassword, warpProxy string, lazy bool) (hyclient.Client, error) {
 	nextAddr = strings.TrimSpace(nextAddr)
 	if nextAddr == "" {
 		return nil, nil
@@ -129,5 +136,5 @@ func newUpstreamClient(nextAddr, chainKey, sni, trustCert, obfsMode, obfsPasswor
 			},
 		}, nil
 	}
-	return hyclient.NewReconnectableClient(configFunc, nil, true)
+	return hyclient.NewReconnectableClient(configFunc, nil, lazy)
 }
