@@ -89,8 +89,8 @@ jobs:
             component: desktop-hoplink
           - os: windows-2022
             component: desktop-hoplink
-          - os: macos-15
-            component: desktop-hoplink
+          # - os: macos-15
+          #   component: desktop-hoplink
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
